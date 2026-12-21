@@ -6,7 +6,20 @@
 
 ## 怎麼用
 
-compiler 不會自動把這裡的檔案加進輸出。要用的程式自己寫 `extern`，再把檔案和其他檔案一起交給 assembler：
+### `handlers.asm`：每個 Lisp 程式都要，放最前面
+
+`handlers.asm` 是 trap 向量表（從位址 0 開始）、`rt.dispatch` 和 `rt.set_trap_handler`。lispc 的輸出不再自己寫 `jmp 名字.start` 和 `.org 516`，所以每個 Lisp 程式組譯時，`handlers.asm` 一律放在**第一個**，lispc 的輸出緊接在後面（負責人 12/21 決定）：
+
+```bash
+lispc -o build/asm/foo.s foo.lisp
+asm -o out.hex tools/lispc/rt/handlers.asm build/asm/foo.s
+```
+
+handler 的寫法和限制見 `handlers.asm` 開頭的說明。
+
+### 其他函式：用到才加
+
+compiler 不會自動把這裡的檔案加進輸出。要用的程式自己寫 `extern`，再把檔案和其他檔案一起交給 assembler，放在 lispc 的輸出後面：
 
 ```lisp
 (extern (make-vector n x) rt.make_vector)
@@ -14,12 +27,12 @@ compiler 不會自動把這裡的檔案加進輸出。要用的程式自己寫 `
 
 ```bash
 lispc -o build/asm/foo.s foo.lisp
-asm -o out.hex build/asm/foo.s tools/lispc/rt/make_vector.asm
+asm -o out.hex tools/lispc/rt/handlers.asm build/asm/foo.s tools/lispc/rt/make_vector.asm
 ```
 
 所有檔案共用一份 label 表，所以一次組譯只能放一份；沒有放進去時，assembler 會報 `rt.make_vector` 沒有定義。
 
-SLM32 IDE 是例外：程式呼叫了 runtime 的函式時，IDE 自動把這個檔案加進組譯，文字的 `.lisp` 和積木都一樣；積木另外自動加 `extern`，文字的 `.lisp` 照舊自己寫。見 [tools/ide/README.md](../../ide/README.md)。
+SLM32 IDE 是例外：每個 Lisp 程式都自動把 `handlers.asm` 放在最前面；程式呼叫了 runtime 的函式時，IDE 自動把那個檔案加進組譯，文字的 `.lisp` 和積木都一樣；積木另外自動加 `extern`，文字的 `.lisp` 照舊自己寫。見 [tools/ide/README.md](../../ide/README.md)。
 
 ## 寫法的約定
 
@@ -39,6 +52,7 @@ SLM32 IDE 是例外：程式呼叫了 runtime 的函式時，IDE 自動把這個
 
 | 檔案 | 函式 | 做什麼 |
 | --- | --- | --- |
+| `handlers.asm` | `(set-trap-handler cause handler)` | trap 向量表和 `rt.dispatch`，每個 Lisp 程式都要，放在組譯輸入的第一個。`set-trap-handler` 替 cause 1–128 掛上 handler（closure 或 `#nil`），回傳原本的 handler |
 | `make_vector.asm` | `(make-vector n x)` | 配一個長度 `n` 的 vector，每一格填 `x`。`allocv` 的 payload 沒有初始化，所以要在下一次可能觸發 GC 之前填完 |
 
 ---
