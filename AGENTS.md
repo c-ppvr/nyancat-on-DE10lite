@@ -68,7 +68,7 @@
 
 ## 專案背景
 
-回答問題前先讀 [docs/spec.md](docs/spec.md)。它定義了功能清單（N1–N5、X1–X3）、模組和介面、軟體、時脈域、分工和驗證計畫。指令集的定義在 [docs/slm32-v0.2.4.toml](docs/slm32-v0.2.4.toml)，接線在 [docs/interfaces.md](docs/interfaces.md)。
+回答問題前先讀 [docs/spec.md](docs/spec.md)。它定義了功能清單（N1–N4、X1–X3）、模組和介面、軟體、時脈域、分工和驗證計畫。指令集的定義在 [docs/slm32-v0.2.4.toml](docs/slm32-v0.2.4.toml)，接線在 [docs/interfaces.md](docs/interfaces.md)。
 
 - 分工是 4 個人各有一塊硬體和一份軟體：組員 1 寫 CPU 核心和頂層，組員 2 寫顯示，組員 3 寫 SDRAM，組員 4 寫 I/O 周邊。
 - 每個模組由負責人自己寫，也要自己能解釋。解釋別人的模組可以，但不要替任何人寫。
@@ -77,4 +77,4 @@
 
 ---
 
-本檔由 Claude 依 `docs/ai-policy.md` 產生（2026-12-05 初稿，同日依助教答覆改寫；2026-12-08 依 spec v9 更新「專案背景」；2026-12-09 依 `docs/ai-policy.md` 更新軟體和測試的規則，同日再更新機械性改動和記錄的規則，再依 `docs/ai-policy.md` 放寬 git 規則：可以幫使用者 commit 自己做的改動；同日依 Brian 的指示以 `docs/ai-policy.md` 為準，拿掉「Verilog、testbench 和核心邏輯由寫的人自己 commit」的限制；2026-12-12 依 `docs/ai-policy.md` 加上 SLM32 IDE 那一列，同日再依使用規則 10 加上照文件寫模組宣告的例外；2026-12-13 依使用規則 11 加上 testbench 讀的測資檔；2026-12-15 依使用規則 12 改成用 tbgen 產生 testbench；2026-12-21 依使用規則 13 加上 Lisp 的 runtime 那一列，同日依 Brian 的指示把紀錄表搬到 `docs/ai-usage-log.md`，並規定 AI 的規則不寫進其他文件）。
+本檔由 Claude 依 `docs/ai-policy.md` 產生（2026-12-05 初稿，同日依助教答覆改寫；2026-12-08 依 spec v9 更新「專案背景」；2026-12-09 依 `docs/ai-policy.md` 更新軟體和測試的規則，同日再更新機械性改動和記錄的規則，再依 `docs/ai-policy.md` 放寬 git 規則：可以幫使用者 commit 自己做的改動；同日依 Brian 的指示以 `docs/ai-policy.md` 為準，拿掉「Verilog、testbench 和核心邏輯由寫的人自己 commit」的限制；2026-12-12 依 `docs/ai-policy.md` 加上 SLM32 IDE 那一列，同日再依使用規則 10 加上照文件寫模組宣告的例外；2026-12-13 依使用規則 11 加上 testbench 讀的測資檔；2026-12-15 依使用規則 12 改成用 tbgen 產生 testbench；2026-12-21 依使用規則 13 加上 Lisp 的 runtime 那一列，同日依 Brian 的指示把紀錄表搬到 `docs/ai-usage-log.md`，並規定 AI 的規則不寫進其他文件，再依 spec v28 把功能清單改成 N1–N4）。

@@ -6,7 +6,7 @@ Dec 16, 2026 · [Brian Duan](https://github.com/iceice666)
 
 ## 範圍
 
-OS v1 對應功能清單的 N5，只有一個 task，就是彩虹貓：
+OS v1 是功能清單 X1 的第一步（spec v28 從核心的 N5 移過來），只有一個 task，就是彩虹貓：
 
 - 開機：準備好彩虹貓要用的 stack，打開中斷，讓彩虹貓開始執行。
 - vblank 中斷：讀按鈕、做邊緣偵測、更新七段，用 `iret` 回到彩虹貓。
