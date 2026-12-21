@@ -49,8 +49,6 @@ impl<'a> Emitter<'a> {
 
     fn runtime(&mut self, entry: usize) {
         let filename = self.filename;
-        self.inst(format!("jmp {filename}.start"));
-        self.inst(".org 516");
         self.label(&format!("{filename}.start"));
         self.inst(format!("pushraw {filename}.globals"));
         self.inst("wrreg gb");
