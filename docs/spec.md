@@ -6,6 +6,8 @@ Nov 21, 2026 建立 · Dec 8, 2026 改版 · [Brian Duan](https://github.com/ice
 
 **狀態（2026-12-08）**：新的功能清單還沒經過助教核准，要問助教的事列在最後的「待確認事項」。文中寫「還沒定」或 `[?]` 的地方都還沒決定，不要當成定案的規格來實作。標「提案」的地方是 Brian 在 12/8 選的做法，還沒經過全組同意，全組同意後才算定案。
 
+**變更紀錄（v27，2026-12-21）**：切換 task 不再用組合語言函式：`rt.dispatch` 進來時把暫存器存進存放區、出口全部讀回，Lisp 改寫存放區就能切換 task（提案）。組合語言只剩 trap 的進出和幾個小函式。由組員 1 決定，見 [os.md](os.md) 第 9c 題。
+
 **變更紀錄（v26，2026-12-21）**：在 trap 裡執行的程式改成可以用 Lisp 寫，不再一律用組合語言，好在模擬器上寫、測，也能用 IDE 的積木（提案）。代價是 trap 裡的 Lisp 只能用一部分寫法：不配置記憶體、不用 `[opt]` 指令、不能出錯；trap 的進出、換到 OS 的 stack、切換 task 這幾小段仍用組合語言。trap 的進入點表和呼叫 Lisp handler 的程式在 `tools/lispc/rt/handlers.asm`。由組員 1 決定，見「程式用什麼語言寫」和 [os.md](os.md) 第 7、9 題。OS 的 I/O 程式要不要改用 Lisp 由組員 4 決定。
 
 **變更紀錄（v25，2026-12-14）**：CPU 的 TOS cache 從「一級」改成兩格、可以是空的：stack 最上面兩個值可以留在 CPU 裡，二元運算的兩個運算元都在時不用讀記憶體。這是 CPU 內部的做法，匯流排和其他模組的線都不變，程式一樣看不到它。`wrreg sp` 的代價也跟著變：不用多的 FSM state，最多多一次寫入。由組員 1 決定，CPU 內部的模組和每條指令的做法見 [cpu-internals.md](cpu/cpu-internals.md)。
@@ -88,10 +90,10 @@ Nov 21, 2026 建立 · Dec 8, 2026 改版 · [Brian Duan](https://github.com/ice
 
 - **12/22 之後，所有人新寫的程式都用 Lisp**。Bad Apple 播放程式和 TinyLM 都是。所以 Lisp compiler 不再排在最後，12/22 前就要能用；v14 以前寫的是「compiler 排在 X3，N4、X1、X2 只靠 assembler」。
 - **12/22 前上板的程式用組合語言**：彩虹貓（N4）、N3 的 I/O 程式和 OS v1（N5）。核心不靠 Lisp compiler 這一點沒有變。
-- **在 trap 裡執行的程式可以用 Lisp 寫，但只能用一部分寫法**（2026-12-21 組員 1 改，提案）：trap 的 handler、UNIMPL 的模擬、GC、排程器可以用 Lisp；trap 的進出、換到 OS 的 stack、切換 task 這幾小段仍用組合語言（`tools/lispc/rt/handlers.asm` 和 OS 自己的組合語言函式）。為什麼：想在模擬器上寫、測 OS，也能用 IDE 的積木，少掉手寫組合語言的麻煩。
+- **在 trap 裡執行的程式可以用 Lisp 寫，但只能用一部分寫法**（2026-12-21 組員 1 改，提案）：trap 的 handler、UNIMPL 的模擬、GC、排程器可以用 Lisp；trap 的進出（包括換到 OS 的 stack、存下和讀回暫存器）和幾個讀寫暫存器的小函式仍用組合語言（`tools/lispc/rt/handlers.asm` 和 OS 的小函式）；切換 task 由 Lisp 改寫存下的暫存器（v27，[os.md](os.md) 第 9c 題）。為什麼：想在模擬器上寫、測 OS，也能用 IDE 的積木，少掉手寫組合語言的麻煩。
   - 原本一律用組合語言的兩個理由還在，改成這樣處理：
     - 在 trap 裡再觸發一次 trap，CPU 會 HALT。所以 trap 裡的 Lisp 不能配置記憶體（`cons`、會抓變數的 `lambda`、被抓又被 `set!` 的變數、用到外面變數的 named let 都會配置），要用 `min-profile` 編、不能用 `*`、`/`、`mod`（`[opt]` 指令在 min 版是 UNIMPL），也不能出現型別錯誤或 overflow。違反時模擬器會 double fault（狀態碼 1），用 `emu --min` 跑和 min 版 CPU 一樣；但只抓得到測試有跑到的路徑。
-    - 切換 task 要換掉整個 stack。trap 一進來、還沒推東西之前，組合語言先存下被中斷的 task 的狀態、換到 OS 的 stack，Lisp 的 frame 都在 OS 的 stack 上；切換 task 由一個不會回來的組合語言函式做。
+    - 切換 task 要換掉整個 stack。trap 一進來、還沒推東西之前，組合語言先存下被中斷的 task 的狀態、換到 OS 的 stack，Lisp 的 frame 都在 OS 的 stack 上；切換 task 時 Lisp 改寫存下的狀態，trap 的出口再把它換上去（v27）。
   - 代價：寫 handler 的人要記得這些限制，compiler 不檢查；handler 用到 OS 的全域變數時要自己換 `GB`（[os.md](os.md) 第 9b 題）；比手寫的組合語言慢。
   - 沒選的做法：照 12/9 的提案一律用組合語言。限制最少、最快，但 OS 只能手寫組合語言，也不能用積木。
 - 好處：12/22 之後全組用同一種語言，「自己的 CPU 跑自己的 Lisp」在 demo 上看得到的部分變多。
@@ -258,7 +260,7 @@ OS v1 還沒定的事，見「待確認事項」：trap 的進出（組員 1）�
 | 程式 | 層級 | 負責 | 語言（提案） | 說明 |
 | --- | --- | --- | --- | --- |
 | 彩虹貓 | N4 | 組員 2 | 組合語言 | 畫出會動的彩虹貓。圖塊資料由 GIF 轉 `.hex` 工具產生 |
-| OS 核心 | N5、X1 | 組員 1 | 組合語言、Lisp | 見上一節。N5（12/22 前）：開機、trap 和中斷的進出、出錯時顯示 `CAUSE`。12/22 之後：UNIMPL 的 handler。X1：排程器、切換 task、GC。在 trap 裡執行：trap 的進出、換 stack、切換 task 用組合語言，其他可以用 Lisp，但只能用「程式用什麼語言寫」列的那部分寫法（2026-12-21，提案） |
+| OS 核心 | N5、X1 | 組員 1 | 組合語言、Lisp | 見上一節。N5（12/22 前）：開機、trap 和中斷的進出、出錯時顯示 `CAUSE`。12/22 之後：UNIMPL 的 handler。X1：排程器、切換 task、GC。在 trap 裡執行：trap 的進出（含換 stack、存下和讀回暫存器）用組合語言，其他（含切換 task）可以用 Lisp，但只能用「程式用什麼語言寫」列的那部分寫法（2026-12-21，提案） |
 | OS 的 I/O 程式 | N3、N5、X1 | 組員 4 | 組合語言 | 讀按鈕、七段的二進位轉十進位、切換顯示的 task。12/22 前寫在 vblank 中斷裡讀按鈕和更新七段的部分（v16 以前排在 X1）；X1 再加切換顯示的 task。在 vblank 中斷裡執行。12/21 起 trap 裡可以用一部分 Lisp（見「程式用什麼語言寫」），要不要改用 Lisp 由組員 4 決定 |
 | Bad Apple 播放程式 | X2 | 組員 3 | Lisp | 從 SDRAM 讀影格畫到 frame buffer。解析度、fps、壓縮方式還沒定 |
 | TinyLM | X3 | 組員 2 | Lisp | 很小的語言模型，權重放 SDRAM，把產生的文字畫到畫面上。模型大小還沒定 |
