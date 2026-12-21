@@ -41,6 +41,9 @@
             pkgs.rust-analyzer
             pkgs.rustfmt
             pkgs.clippy
+            # Linker for the wasm32 target: nixpkgs' rustc links wasm with `lld`,
+            # and tools/ide/build.sh (the SLM32 IDE) fails with "linker `lld` not found" without it.
+            pkgs.lld
             # Verilog editor tooling: a language server (diagnostics, hover, go to definition).
             # Not verible: nixpkgs has no macOS binary of it, and it fails to build there.
             pkgs.slang-server
