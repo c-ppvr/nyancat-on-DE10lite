@@ -1,5 +1,6 @@
 //! 端到端：Lisp 原始碼經過 lispc（parse → HIR → MIR → LIR → emit），
-//! `asm::assemble` 組譯，放進模擬器從位址 0 跑到 `halt`，再讀 operand stack 頂端的值。
+//! 接在 `tools/lispc/rt/handlers.asm`（trap 向量表）後面用 `asm::assemble` 組譯，
+//! 放進模擬器從位址 0 跑到 `halt`，再讀 operand stack 頂端的值。
 //! 答案照 docs/lispc/ 和 docs/slm32-v0.2.4.toml 手算，沒有拿 lispc 的輸出當答案。
 
 use emu::machine::Machine;
@@ -8,10 +9,19 @@ use isa::Sysreg;
 
 /// SP 的 reset 值（docs/slm32-v0.2.4.toml「Reset」）。
 const STACK_BASE: u32 = 0x0001_0000;
-/// trap 進入點表的結尾；emit 的起始程式用 `.org 516` 跳過它。
-const TRAP_TABLE_END: u32 = 516;
+/// trap 向量表和 `rt.dispatch`。Lisp 程式一律把它放在組譯輸入的最前面（負責人 12/21 決定），
+/// lispc 的輸出接在它後面，`lisp.start` 就是 lispc 輸出的開頭。
+const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
 /// 最多跑幾步；超過就當成沒有停下來。
 const MAX_STEPS: u32 = 100_000;
+
+/// 沒有掛 handler 時 trap 停下來的位址：handlers.asm 的 `rt.trap.halt`。
+/// handlers.asm 永遠在位址 0 開始，後面接什麼都不影響它，所以只組譯它自己來找。
+fn trap_halt_pc() -> u32 {
+    let a = asm::assemble(&[("handlers.asm".to_string(), RT_HANDLERS.to_string())])
+        .unwrap_or_else(|_| panic!("handlers.asm does not assemble"));
+    a.labels["rt.trap.halt"][0].1
+}
 
 /// Lisp 原始碼 → 組合語言。任何一步報錯都讓測試失敗。
 fn compile(src: &str) -> String {
@@ -68,9 +78,8 @@ fn run_machine_setup(
     setup: impl FnOnce(&mut Machine),
 ) -> (u32, Machine) {
     let mut m = run_to_halt_setup(asm_src, heap, setup);
-    // trap 進入點表（位址 0 開始、`.org 516` 之前）的空格是 assembler 填的 `halt`
-    // （os.md 第 7 題），trap 也會停在 halt。正常結束的 halt 在 e2e.start 裡。
-    if m.pc < TRAP_TABLE_END {
+    // 沒有掛 handler 的 trap 停在 handlers.asm 的 `rt.trap.halt`。正常結束的 halt 在 e2e.start 裡。
+    if m.pc == trap_halt_pc() {
         panic!(
             "trapped: pc={:#x} CAUSE={:?} EPC={:?}\n{asm_src}",
             m.pc,
@@ -89,18 +98,19 @@ fn run_machine_setup(
     (top, m)
 }
 
-/// 跑到預期的 trap：要停在 trap 進入點表的 `halt`，回傳 `CAUSE`。
+/// 跑到預期的 trap：要停在 handlers.asm 的 `rt.trap.halt`，回傳 `CAUSE`。
 fn run_expect_trap(asm_src: &str) -> u32 {
     let mut m = run_to_halt(asm_src, None);
     assert!(
-        m.pc < TRAP_TABLE_END,
+        m.pc == trap_halt_pc(),
         "expected a trap, but halted at pc={:#x}\n{asm_src}",
         m.pc
     );
     m.reg.read(Sysreg::Cause).expect("CAUSE unset")
 }
 
-/// 組譯、開機、跑到 `halt`，不管停在哪裡都回傳機器。沒停或模擬器出錯就讓測試失敗。
+/// handlers.asm 接 `asm_src` 組譯、開機、跑到 `halt`，不管停在哪裡都回傳機器。
+/// 沒停或模擬器出錯就讓測試失敗。
 fn run_to_halt(asm_src: &str, heap: Option<(u32, u32)>) -> Machine {
     run_to_halt_preload(asm_src, heap, &[])
 }
@@ -123,8 +133,11 @@ fn run_to_halt_setup(
     heap: Option<(u32, u32)>,
     setup: impl FnOnce(&mut Machine),
 ) -> Machine {
-    let assembled = asm::assemble(&[("e2e.s".to_string(), asm_src.to_string())])
-        .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
+    let assembled = asm::assemble(&[
+        ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
+        ("e2e.s".to_string(), asm_src.to_string()),
+    ])
+    .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
     let program: Vec<u32> = assembled
         .hex
         .lines()
@@ -470,13 +483,13 @@ fn rt_make_vector_of_pairs() {
     );
 }
 
-/// `n` 不是 FIXNUM：`allocv` 觸發 TYPE_ERROR（cause 1），停在 trap 表裡。
+/// `n` 不是 FIXNUM：`allocv` 觸發 TYPE_ERROR（cause 1），停在 `rt.trap.halt`。
 #[test]
 fn rt_make_vector_not_fixnum_traps() {
     let src = format!("{EXTERN_MAKE_VECTOR}(define (main) (make-vector #nil 0))");
     let mut m = run_to_halt(&format!("{}\n{RT_MAKE_VECTOR}", compile(&src)), Some(HEAP));
     assert!(
-        m.pc < TRAP_TABLE_END,
+        m.pc == trap_halt_pc(),
         "expected a trap, halted at pc={:#x}",
         m.pc
     );
@@ -770,10 +783,10 @@ fn global_count_word_before_gb() {
 
 // ---- 起始程式和 trap 進入點表 ----
 
-/// 位址 0 是 reset，之後是 trap 進入點表，第 n 格在 4n（os.md 第 7 題；沒填的格子是 assembler
-/// 填的 `halt`）。起始程式的指令要放在 `.org 516` 之後，不能佔進入點表的格子。
-/// `(+ 1 #nil)` 觸發 TYPE_ERROR（CAUSE 1），要停在第 1 格的 `halt`。
-/// 進入點表被起始程式佔掉的話，trap 會跑進那些指令，例如跳回 e2e.start 重跑，不會停在 halt。
+/// 位址 0 是 reset，之後是 trap 進入點表，第 n 格在 4n（os.md 第 7 題）。進入點表由 handlers.asm
+/// 提供，lispc 的輸出接在它後面（負責人 12/21 決定），起始程式不能再輸出自己的 `jmp`、`.org 516`。
+/// `(+ 1 #nil)` 觸發 TYPE_ERROR（CAUSE 1），第 1 格跳到 `rt.dispatch`，沒有人掛 handler，
+/// 停在 `rt.trap.halt`。進入點表被佔掉或位址錯開的話，trap 會跑進別的指令，不會停在那裡。
 #[test]
 fn trap_lands_in_entry_table() {
     assert_eq!(run_expect_trap(&compile("(define (main) (+ 1 #nil))")), 1);

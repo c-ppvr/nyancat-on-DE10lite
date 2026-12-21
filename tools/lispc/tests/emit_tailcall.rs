@@ -1,4 +1,5 @@
-//! emit 的 tail call：手建 `lir::Program`，經過 `lispc::codegen::emit`、`asm::assemble`，
+//! emit 的 tail call：手建 `lir::Program`，經過 `lispc::codegen::emit`，接在
+//! `tools/lispc/rt/handlers.asm`（trap 向量表）後面用 `asm::assemble` 組譯，
 //! 放進模擬器跑到 `halt`，讀 operand stack 頂端的值。
 //!
 //! 為什麼手建 LIR：MIR → LIR 的 `mir::Term::TailCall` 還沒寫（`lir/lower.rs` 的 `term`
@@ -15,8 +16,8 @@ use lispc::backend::lir::{Block, Callee, Expr, Func, Place, Program, Stmt, Term}
 
 /// SP 的 reset 值（docs/slm32-v0.2.4.toml「Reset」）。
 const STACK_BASE: u32 = 0x0001_0000;
-/// trap 進入點表的結尾；emit 的起始程式用 `.org 516` 跳過它。
-const TRAP_TABLE_END: u32 = 516;
+/// trap 向量表和 `rt.dispatch`，一律放在組譯輸入的最前面（負責人 12/21 決定），和 e2e.rs 一樣。
+const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
 const MAX_STEPS: u32 = 200_000;
 /// 給 `makeclosure` 用的 heap，和 e2e.rs 一樣。
 const HEAP: (u32, u32) = (0x0001_4000, 0x0001_8000);
@@ -92,8 +93,11 @@ struct Outcome {
 
 fn run(p: &Program, entry: usize, extra_asm: &str, heap: bool) -> Outcome {
     let asm_src = format!("{}\n{extra_asm}", lispc::codegen::emit("tail", p, entry));
-    let assembled = asm::assemble(&[("tail.s".to_string(), asm_src.clone())])
-        .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
+    let assembled = asm::assemble(&[
+        ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
+        ("tail.s".to_string(), asm_src.clone()),
+    ])
+    .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
     let program: Vec<u32> = assembled
         .hex
         .lines()
@@ -137,14 +141,16 @@ fn run(p: &Program, entry: usize, extra_asm: &str, heap: bool) -> Outcome {
         }
     }
     assert!(halted, "no halt in {MAX_STEPS} steps\n{asm_src}");
-    check_halt(&mut m, &asm_src);
+    let trap_halt = assembled.labels["rt.trap.halt"][0].1;
+    check_halt(&mut m, trap_halt, &asm_src);
     let sp = m.reg.read(Sysreg::Sp).expect("SP unset");
     let top = m.mem.peek_u32(sp - 4).expect("cannot read stack top");
     Outcome { top, max_sp }
 }
 
-fn check_halt(m: &mut Machine, asm_src: &str) {
-    if m.pc < TRAP_TABLE_END {
+/// 停在 `trap_halt`（handlers.asm 的 `rt.trap.halt`）就是沒有掛 handler 的 trap。
+fn check_halt(m: &mut Machine, trap_halt: u32, asm_src: &str) {
+    if m.pc == trap_halt {
         panic!(
             "trapped: pc={:#x} CAUSE={:?} EPC={:?}\n{asm_src}",
             m.pc,
