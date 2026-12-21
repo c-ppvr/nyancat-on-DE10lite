@@ -801,7 +801,7 @@ stack 操作：
 - 每條指令要從 cache 有 0、1、2 個三種情況各測一次，補和寫回的路才都走得到。
 - `wrreg sp` 的測試照 spec 的驗證計畫：在兩段 stack 之間切換，兩邊的頂端都要對。
 - testbench 印 trace 時，cache 空的時候要從記憶體拿 TOS。
-- 純組合邏輯的模組（`decode`、檢查、各個選擇器、新的 `HP`）可以用 testbench 讀的測資檔測，一行是一組輸入和預期輸出。這種測資檔可以用 AI 照本檔的表產生，見 [ai-policy.md](../ai-policy.md) 使用規則 11；選擇碼的編號見 [cpu-codes.md](cpu-codes.md)（2026-12-14 定）。
+- 純組合邏輯的模組（`decode`、檢查、各個選擇器、新的 `HP`）可以用 testbench 讀的測資檔測，一行是一組輸入和預期輸出；選擇碼的編號見 [cpu-codes.md](cpu-codes.md)（2026-12-14 定）。
 - [cpu-fsm.md](cpu-fsm.md) 原本的讀寫次數和拍數表假設「一格、永遠有值」，已經改成指向本檔。
 - [spec.md](../spec.md) 和 [interfaces.md](../interfaces.md) 原本寫「一級 TOS cache」，已經改成兩格。
 

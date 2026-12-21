@@ -4,9 +4,8 @@
 
 ## 規則
 
-這裡適用和 Verilog 相同的 AI 規則（[docs/ai-policy.md](../../docs/ai-policy.md)）：
+AI 的規則見 [docs/ai-policy.md](../../docs/ai-policy.md)。
 
-- 專題模組的 Spade 程式和測試由負責的組員自己寫。AI 寫的 Spade 翻成 Verilog，等於「複製 AI 產生的 Verilog 再小改」。
 - `rtl/` 裡的 Verilog 要自己照著 Spade 的邏輯手寫，不要把 `build/spade.sv` 複製過去。那是編譯器產生的 SystemVerilog，命名和結構都不是人寫的樣子，Q&A 也講不清楚。
 - 翻譯完要用 `just sim` 跑 Verilog 版本自己的 testbench。Spade 測試通過不代表手寫的 Verilog 正確。
 

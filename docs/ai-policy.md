@@ -59,6 +59,29 @@
     代價：Q&A 問到 testbench 時，負責人講的是 tbgen 產生的程式，所以 Brian 要講得出 tbgen 產生的每一行，每個負責人要講得出自己那段 `sim/tb.toml`。AI 填的 `sim/tb.toml` 和產生的 testbench 和負責人自己的改動分開 commit，commit message 寫明是 tbgen 產生的，並在紀錄表記一列。
 13. **Lisp 的 runtime（2026-12-21）**：Brian 在 2026-12-21 定：`tools/lispc/rt/` 底下的組合語言函式（Lisp 的 runtime，例如 `rt.make_vector`）不屬於 OS 或 Lisp compiler 的核心程式，比照「OS 以外、在 SLM32 上跑的程式」，可以用 AI 寫。道理：compiler 不產生它，也不知道它存在；Lisp 程式和其他 `extern` 一樣，自己宣告、自己把它一起組譯（見 [lispc/codegen.md](lispc/codegen.md)「cons 和 vector」）。它照 Lisp 的呼叫規則寫，和其他程式寫的組合語言函式沒有差別。界線：compiler 產生指令的部分照舊是 compiler 的核心邏輯；OS 的程式（trap 的進出、排程器、task 切換、GC、UNIMPL 的 handler、系統呼叫的包裝、OS 的 I/O 程式）照舊是 OS 本體，不能因為放進 `rt/` 就改用 AI 寫。代價：rt 的函式要守 GC 的規則（例如 `allocv` 配出來的 payload 要在下一次可能觸發 GC 之前填好），寫錯時錯在所有用它的程式裡，所以負責人要讀過，講得出它怎麼運作、為什麼安全；AI 寫的 rt 分開 commit，並在紀錄表記一列。
 
+## 為什麼這樣分（2026-12-09，2026-12-21 從 spec.md 搬來）
+
+12/8 的版本是「電腦上跑的工具可以用 AI 寫，SLM32 上跑的程式自己寫」。現在反過來：三個工具和 OS 本體自己寫，其他程式不限制。改成現在這樣之後：
+
+- 好處：assembler、模擬器、compiler 和 OS 本體裡都有 Q&A 可能會問的設計取捨，例如 Lisp 怎麼變成堆疊機指令、模擬器怎麼處理 trap、task 切換保存什麼。自己寫的才講得出來，commit 紀錄也是自己的。測試是用來檢查的，不是交出去的設計；讓 AI 寫測試，測得到的情況比較多。
+- 代價：12/8 沒選「全部自己寫」，理由是組員 1 的工作量做不完，這個問題還在。組員 1 要手寫 CPU、assembler（12/15 要能產生 `.hex`）、模擬器、Lisp compiler（12/22 前要能用）和 OS 核心。組員 4 的 OS I/O 程式也要手寫。
+- 要注意的邊界：CPU 的指令測試程式可以用 AI 寫，但它只是 testbench 讀進去的資料。testbench 怎麼載入、怎麼判斷對錯是 Verilog，由負責人自己寫；測試程式測了什麼、漏了什麼，負責人也要自己看過，因為 N1 的驗收靠它。
+
+「Lisp 怎麼變成堆疊機指令」Q&A 可能會問，compiler 的負責人要能自己講。OS 以外的程式不限制，但 Q&A 一樣會問：彩虹貓怎麼畫、Bad Apple 怎麼解壓，負責人不管有沒有用 AI 都要能自己講。
+
+v18 再放寬機械性改動。好處是拆檔、照抄錯誤表這種不需要判斷的工作不佔負責人的時間，負責人的時間留給核心邏輯。代價是程式碼裡有一部分不是負責人打的，所以這些改動分開 commit、在紀錄表記一列，Q&A 時講得出「這部分是 AI 搬的，邏輯是我寫的」。沒選的做法是連膠水程式（命令列參數、讀檔寫檔、輸出格式）也交給 AI；那樣省更多時間，但它和核心邏輯的界線比較模糊。
+
+## 依路徑分（2026-12-09，2026-12-21 從 project-structure.md 搬來）
+
+| 路徑 | 能不能用 AI 寫 |
+| --- | --- |
+| `rtl/`、`sim/`、`tools/*/src/`（`tools/ide/` 除外）、`sw/os/` | 不行，由負責人自己寫。例外：`rtl/` 裡照文件寫、只有模組宣告的新檔案可以用 AI 建立（2026-12-12，見使用規則 10） |
+| `os/`（2026-12-21 定的 OS 資料夾，見 [os.md](os.md) 第 3h 題） | 不行，OS 本體由負責人自己寫 |
+| `tools/*/tests/`、`sw/tests/`、`scripts/` | 可以，負責人要讀過、講得出在測什麼或怎麼轉 |
+| `tools/lispc/rt/`（2026-12-21 加） | 可以，見使用規則 13。但放在這裡的 OS 程式不行：`handlers.asm`（trap 的進出）、`syscall.asm`（系統呼叫的包裝） |
+| `tools/ide/`（整個資料夾，2026-12-12 加） | 可以。IDE 是給組員用的工具，不是四個軟體之一；它只呼叫 asm、emu 的函式庫 |
+| `sw/nyan/`、`sw/tinylm/`、`sw/badapple/` | 不限制，負責人要講得出程式怎麼運作 |
+
 ## AI 使用紀錄
 
 紀錄表在 [ai-usage-log.md](ai-usage-log.md)（2026-12-21 從本檔拆出）。

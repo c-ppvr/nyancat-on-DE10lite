@@ -2,8 +2,6 @@
 
 這個資料夾放 Lisp 程式用 `extern` 呼叫的組合語言函式，例如 `rt.make_vector`。設計見 [docs/lispc/codegen.md](../../../docs/lispc/codegen.md)「cons 和 vector」。
 
-依 [ai-policy.md](../../../docs/ai-policy.md) 使用規則 13，runtime 不屬於 OS 或 Lisp compiler 的核心程式，可以用 AI 寫。負責人要讀過，講得出它怎麼運作、為什麼 GC 安全。
-
 ## 怎麼用
 
 ### `handlers.asm`：每個 Lisp 程式都要，放最前面

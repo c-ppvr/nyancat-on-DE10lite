@@ -94,7 +94,7 @@ quartus/        Quartus 專案檔、腳位、時序約束
 docs/           規格與文件
 ```
 
-軟體的目錄是 2026-12-09 的提案。每個資料夾放什麼、哪些路徑可以用 AI 寫、檔案命名、兩套工具通用的寫法規則，見 [docs/project-structure.md](docs/project-structure.md)。
+軟體的目錄是 2026-12-09 的提案。每個資料夾放什麼、檔案命名、兩套工具通用的寫法規則，見 [docs/project-structure.md](docs/project-structure.md)。
 
 ## 分工
 
@@ -129,4 +129,4 @@ docs/           規格與文件
 
 ## AI 使用
 
-本組的規則比課程嚴格：**Verilog 和 testbench 由負責的組員自己寫。** assembler、模擬器、compiler 和 OS 本體的核心邏輯也由負責人自己寫；AI 用在文件、簡報、行政工作、這些軟體的測試和機械性改動（拆檔、把 spec 的表抄成程式）、轉檔工具，和 OS 以外的程式，見 [docs/ai-policy.md](docs/ai-policy.md) 的政策表。AI 產生的內容要在 [docs/ai-usage-log.md](docs/ai-usage-log.md) 的紀錄表加一列，查資料、除錯說明這類不用逐次記。給 coding agent 的規則在 [AGENTS.md](AGENTS.md)。
+規則見 [docs/ai-policy.md](docs/ai-policy.md)，紀錄見 [docs/ai-usage-log.md](docs/ai-usage-log.md)，給 coding agent 的規則在 [AGENTS.md](AGENTS.md)。

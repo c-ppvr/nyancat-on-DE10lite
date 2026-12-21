@@ -8,7 +8,7 @@
 
 編譯、組譯和執行都是專題自己的 Lisp compiler、assembler（`tools/asm/`）和模擬器（`tools/emu/`），編成 WebAssembly 在瀏覽器裡跑。IDE 自己不決定 Lisp 怎麼編譯、指令怎麼組譯、怎麼執行，所以 IDE 裡的結果和指令列的 `lispc`、`asm`、`emu` 一樣。積木只產生 Lisp 的文字，和人手打的 Lisp 一樣交給 compiler。
 
-本資料夾是 AI 寫的工具，見 [docs/ai-policy.md](../../docs/ai-policy.md) 的「SLM32 IDE」那一列。
+本資料夾是 AI 寫的工具。
 
 ## 怎麼打開
 
@@ -91,7 +91,7 @@ nix shell nixpkgs#lld -c tools/ide/build.sh --single
 - 類別：Program（main、函式、全域變數、組合語言函式）、Control（if、repeat、count、while、forever）、Variables、Math、Logic、Lists（cons、list；要 heap）、Functions（呼叫函式）、Runtime（見下一點）、Board、Screen。
 - **Runtime**：`tools/lispc/rt/` 裡的組合語言函式，例如 `make-vector`（`rt.make_vector`）。IDE build 的時候（`build.rs`）把這個資料夾的每個 `.asm` 收進 wasm，讀每個函式前面那一行 `;! (extern ...)`（`src/rt.rs`，約定見 [tools/lispc/rt/README.md](../lispc/rt/README.md)），所以在那裡加新的函式，重新 build IDE 就會出現，不用改 IDE。每個函式在這一類是一個已經填好名字和參數個數的「call」積木，存檔時也是普通的 call 積木。用到時，產生的 Lisp 最前面自動加那一行 `extern`（只加一次）。程式自己有同名的函式、組合語言函式或全域變數時，呼叫的是自己的，不加 runtime。
 - **Runtime 的檔案**：Lisp 程式（文字的 `.lisp` 或積木）呼叫了 runtime 的函式時，`build` 請求看 lispc 的輸出用到哪些 `rt.` label，自動把那個 `.asm` 加在其他檔案後面，Compiled assembly 分頁看得到；如果已經自己加了定義那個 label 的檔案，就不再加。handlers.asm 不在這裡講的「用到才加」裡，它一律加在最前面（見上面「檔案」），呼叫 `set-trap-handler` 也不會再加一次。文字的 `.lisp` 要自己寫 `extern`（見 [codegen.md](../../docs/lispc/codegen.md)「cons 和 vector」）；命令列的 `lispc`、`asm` 不會自動加檔案。大部分 runtime 函式要配置記憶體，要打開 Lisp heap。
-- **Board**：LED（`0xFF08`）、開關（`0xFF00`）、七段（`0xFF10`–`0xFF24`，點積木上的七段圖選要亮的段；暫存器的位元是 0 亮）。位址照 [interfaces.md](../../docs/interfaces.md)。沒有「把數字顯示成十進位」的積木：七段的二進位轉十進位是 OS 的 I/O 程式（[ai-policy.md](../../docs/ai-policy.md)），由負責人寫。
+- **Board**：LED（`0xFF08`）、開關（`0xFF00`）、七段（`0xFF10`–`0xFF24`，點積木上的七段圖選要亮的段；暫存器的位元是 0 亮）。位址照 [interfaces.md](../../docs/interfaces.md)。沒有「把數字顯示成十進位」的積木：七段的二進位轉十進位是 OS 的 I/O 程式。
 - **Screen**：frame buffer 一個字是橫向 8 個像素，而且只能寫不能讀，所以只能 8 個像素一起畫：「fill rect」的 column 和 width 以 8 個像素為一格（一行 20 格），row 和 height 以像素算（120 行）。畫在背面那張，畫完一整張再用「show frame」請求在下一次 vblank 交換（`0xFF48`）並等它換好。這幾個積木呼叫 IDE 加在程式最前面的 Lisp 小函式（`_fill-rect`、`_clamp`、`_show-frame`），在 Lisp 預覽裡看得到；`_` 開頭的名字留給它們。
 
 ### 其他
@@ -111,7 +111,7 @@ nix shell nixpkgs#lld -c tools/ide/build.sh --single
 
 ## 目前做不到的事
 
-- **中斷點不能下在原始碼的行上，執行時也不標出原始碼的行**（組合語言、Lisp、積木都是）。 這要 assembler 輸出「位址 → 檔名和行號」的對照表（[assembler.md](../../docs/assembler.md) 的「輸出」，格式還沒定），是 assembler 的核心邏輯，由負責人自己寫。在那之前看反組譯的清單；label 會顯示在清單裡。
+- **中斷點不能下在原始碼的行上，執行時也不標出原始碼的行**（組合語言、Lisp、積木都是）。 這要 assembler 輸出「位址 → 檔名和行號」的對照表（[assembler.md](../../docs/assembler.md) 的「輸出」，格式還沒定），還沒做。在那之前看反組譯的清單；label 會顯示在清單裡。
 - **記憶體只讀得到主記憶體。** 模擬器的 I/O、frame buffer、SDRAM 的 `peek` 還沒做（`todo!()`）；frame buffer 用 Screen 看，I/O 用 Board 看。
 - **KEY 不能按。** 模擬器讀 `KEY` 一律回傳兩個鍵都沒按。
 - **沒有 SDRAM 資料檔。** 讀 SDRAM 會和 `emu` 沒給資料檔時一樣停下來。
