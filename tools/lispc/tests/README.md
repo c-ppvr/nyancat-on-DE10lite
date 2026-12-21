@@ -24,7 +24,7 @@ cargo test -p lispc --test cli                        # 只跑執行檔：程式
 | `resolve.rs` | 名字解析：AST 變成 HIR | `lispc::backend::lower_to_hir` |
 | `assign_conv.rs` | assignment conversion：被抓又被 `set!` 的變數放進盒子 | `lispc::backend::lower_to_hir`（這個 pass 在裡面跑） |
 | `mir_lower.rs` | HIR → MIR：ANF、block 參數、計算順序 | `lispc::backend::lower_to_hir`，再 `lispc::backend::mir::lower_program`（不經過還是 `todo!()` 的 `lower_to_mir`） |
-| `e2e.rs` | 端到端：原始碼經過整個 lispc、組譯、在模擬器上跑。`rt_make_vector_*` 照 codegen.md 的規定，把 `../rt/make_vector.asm` 接在 lispc 的輸出後面一起組譯，用 `extern` 呼叫 | `lispc::frontend::parse` → `lower_to_hir` → `lower_to_mir` → `lower_to_lir` → `lispc::codegen::emit`，再 `asm::assemble`、`emu::run::step` |
+| `e2e.rs` | 端到端：原始碼經過整個 lispc、組譯、在模擬器上跑。`rt_make_vector_*` 照 codegen.md 的規定，把 `../rt/make_vector.asm` 接在 lispc 的輸出後面一起組譯，用 `extern` 呼叫。`rt_*` 的其他測試用同樣的方法測 `../rt/math.asm`、`io.asm`、`fb.asm`：每個函式的一般情況和邊界（`abs` 的最小 FIXNUM、`isqrt` 的最大 FIXNUM、`fb-addr` 的最後一個字）、會 trap 的情況和 `CAUSE`，`read-sw` 開機前設模擬器的 `SW`，`fb-fill` 讀模擬器背面的 frame buffer。`xorshift` 的答案另外用 Python 在無號的 29 位元上算，沒有用 rt 裡 tag 的寫法。模擬器的 `KEY` 一律是沒按，所以 `key1-down?` 只測了 `#nil`；`debug-out` 印出來的字沒有測 | `lispc::frontend::parse` → `lower_to_hir` → `lower_to_mir` → `lower_to_lir` → `lispc::codegen::emit`，再 `asm::assemble`、`emu::run::step` |
 | `emit_tailcall.rs` | emit 的 tail call：手建 LIR，組譯、在模擬器上跑，另外看 stack 最深到哪 | `lispc::codegen::emit`，再 `asm::assemble`、`emu::run::step` |
 | `cli.rs` | 執行檔：程式名從檔名來、不合 label 規則的檔名報錯。這兩件事寫在 `main.rs`，函式庫的 `compile` 不做，所以要跑執行檔 | `lispc` 執行檔（`CARGO_BIN_EXE_lispc`），輸出再給 `asm::assemble` |
 | `common/mod.rs` | 共用的小工具：位元組位置換成行號、把 AST 印成字串 | — |
