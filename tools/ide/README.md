@@ -88,9 +88,10 @@ nix shell nixpkgs#lld -c tools/ide/build.sh --single
 - 拖一個步驟會連下面的一起拖走（和 Scratch 一樣）。拖回左邊的積木區就是刪除。右鍵：Duplicate、Delete、Clean up all。鍵盤：Ctrl+Z 復原、Ctrl+Shift+Z 重做、Delete 刪除選到的積木、Ctrl+D 複製。
 - 右邊（視窗較窄時在下面）的 **Lisp** 是積木產生的原始碼。點一行會找到產生它的積木；選一個積木會標出它的那幾行。**→ .lisp file** 把它存成一個新的 `.lisp` 檔，之後改文字，積木不跟著變。
 - 編譯前就看得出的問題（空的凹槽、Lisp 不能用的名字、超過 29 位元的數字、沒有 main）會在 Problems 標成 ⚠，積木加上虛線框。compiler 回報的錯誤照行號對回積木。
-- 類別：Program（main、函式、全域變數、組合語言函式）、Control（if、repeat、count、while、forever）、Variables、Math、Logic、Lists（cons、list；要 heap）、Functions（呼叫函式）、Runtime（見下一點）、Board、Screen。
+- 類別：Program（main、函式、全域變數、組合語言函式）、Control（if、repeat、count、while、forever）、Variables、Math、Logic、Lists（cons、list；要 heap）、Functions（呼叫函式）、Runtime（見下一點）、OS（見下兩點）、Board、Screen。
 - **Runtime**：`tools/lispc/rt/` 裡的組合語言函式，例如 `make-vector`（`rt.make_vector`）。IDE build 的時候（`build.rs`）把這個資料夾的每個 `.asm` 收進 wasm，讀每個函式前面那一行 `;! (extern ...)`（`src/rt.rs`，約定見 [tools/lispc/rt/README.md](../lispc/rt/README.md)），所以在那裡加新的函式，重新 build IDE 就會出現，不用改 IDE。每個函式在這一類是一個已經填好名字和參數個數的「call」積木，存檔時也是普通的 call 積木。用到時，產生的 Lisp 最前面自動加那一行 `extern`（只加一次）。程式自己有同名的函式、組合語言函式或全域變數時，呼叫的是自己的，不加 runtime。
-- **Runtime 的檔案**：Lisp 程式（文字的 `.lisp` 或積木）呼叫了 runtime 的函式時，`build` 請求看 lispc 的輸出用到哪些 `rt.` label，自動把那個 `.asm` 加在其他檔案後面，Compiled assembly 分頁看得到；如果已經自己加了定義那個 label 的檔案，就不再加。handlers.asm 不在這裡講的「用到才加」裡，它一律加在最前面（見上面「檔案」），呼叫 `set-trap-handler` 也不會再加一次。文字的 `.lisp` 要自己寫 `extern`（見 [codegen.md](../../docs/lispc/codegen.md)「cons 和 vector」）；命令列的 `lispc`、`asm` 不會自動加檔案。大部分 runtime 函式要配置記憶體，要打開 Lisp heap。
+- **OS**：repo 最上層 `os/` 裡的組合語言檔（OS 的檔案放這裡，見 [docs/os.md](../../docs/os.md) 第 3h、9e 題），和 Runtime 一樣收進 wasm、讀 `;!` 那一行，只是 label 要用 `os.` 開頭（例如 `os.saved_ref`），積木列在 OS 這一類。只有寫了 `;!` 的函式才會變成積木。`os/` 還不存在時這一類是空的；建立之後重新 build IDE 就找得到。
+- **Runtime 的檔案**：Lisp 程式（文字的 `.lisp` 或積木）呼叫了 runtime 的函式時，`build` 請求看 lispc 的輸出用到哪些 `rt.` label（`os/` 的檔案是 `os.` label），自動把那個 `.asm` 加在其他檔案後面，Compiled assembly 分頁看得到；如果已經自己加了定義那個 label 的檔案，就不再加。handlers.asm 不在這裡講的「用到才加」裡，它一律加在最前面（見上面「檔案」），呼叫 `set-trap-handler` 也不會再加一次。文字的 `.lisp` 要自己寫 `extern`（見 [codegen.md](../../docs/lispc/codegen.md)「cons 和 vector」）；命令列的 `lispc`、`asm` 不會自動加檔案。大部分 runtime 函式要配置記憶體，要打開 Lisp heap。
 - **Board**：LED（`0xFF08`）、開關（`0xFF00`）、七段（`0xFF10`–`0xFF24`，點積木上的七段圖選要亮的段；暫存器的位元是 0 亮）。位址照 [interfaces.md](../../docs/interfaces.md)。沒有「把數字顯示成十進位」的積木：七段的二進位轉十進位是 OS 的 I/O 程式。
 - **Screen**：frame buffer 一個字是橫向 8 個像素，而且只能寫不能讀，所以只能 8 個像素一起畫：「fill rect」的 column 和 width 以 8 個像素為一格（一行 20 格），row 和 height 以像素算（120 行）。畫在背面那張，畫完一整張再用「show frame」請求在下一次 vblank 交換（`0xFF48`）並等它換好。這幾個積木呼叫 IDE 加在程式最前面的 Lisp 小函式（`_fill-rect`、`_clamp`、`_show-frame`），在 Lisp 預覽裡看得到；`_` 開頭的名字留給它們。
 
@@ -135,7 +136,7 @@ web/ide.js ──JSON──▶ src/lib.rs (handle) ──▶ lisp.rs ──▶ l
   - Over：下一條是 `call`／`callc` 時，跑到 PC = 這條的位址 + 4 而且 FP 和現在一樣，也就是同一層的下一條指令；遞迴呼叫回到同一個位址時 FP 不同，不會停錯。不是 call 就只跑一步。
   - Out：跑到 PC = 這一層的 return PC、FP = saved FP，也就是 `ret` 回到呼叫者之後。
   - `out`：模擬器在網頁裡印不出東西，所以 session 在執行 `out` 之前讀 stack 頂端，執行成功才記下來。
-- `src/rt.rs`、`build.rs`：Lisp 的 runtime。`build.rs` 在 build 的時候把 `tools/lispc/rt/*.asm` 收進 wasm，`rt.rs` 讀每個函式前面的 `;! (extern ...)`，回答 `runtime` 請求（檔案和函式清單），並決定 `build` 要自動加哪些 runtime 檔，和放在最前面的 `rt/handlers.asm`。它只讀約定好的那一行，不組譯、不看函式怎麼寫。
+- `src/rt.rs`、`build.rs`：Lisp 的 runtime 和 OS 的組合語言檔。`build.rs` 在 build 的時候把 `tools/lispc/rt/*.asm` 和 `os/*.asm` 收進 wasm（名字是 `rt/…`、`os/…`，函式的 label 要用資料夾的名字開頭），`rt.rs` 讀每個函式前面的 `;! (extern ...)`，回答 `runtime` 請求（檔案和函式清單），並決定 `build` 要自動加哪些 runtime 檔，和放在最前面的 `rt/handlers.asm`。它只讀約定好的那一行，不組譯、不看函式怎麼寫。
 - `src/lisp.rs`：Lisp 檔的程式名（照 `lispc` 指令的規定），和把 `lispc::compile` 的錯誤轉成網頁顯示的樣子：行號、欄位（以字元算，中文註解不會讓欄位偏掉）和 `lispc` 指令印的同一份 ariadne 報告。
 - `src/disasm.rs`：把機器碼轉回組合語言，名字來自 isa crate 的表。只給人看。
 - `src/value.rs`：把一個字當成 tagged value 解讀（規格檔的 tag 編碼）。
@@ -152,8 +153,8 @@ tools/ide/build.sh && node --test tools/ide/tests/blocks.test.mjs   # 在 repo �
 ```
 
 - `tests/lisp.rs`：`build` 請求。範例的 Lisp 程式編得過、跑得出答案（`sum.lisp`、`lists.lisp` 回傳 55，`board.lisp` 寫了 LED 和七段，`stripes.lisp` 交換了畫面）；`lists.lisp` 沒有 heap 時停在 HEAP_FULL；`load` 的 `regs`；錯誤的行號和欄位（前面有中文註解）、沒有 `main`；不合規定的檔名；兩個 Lisp 檔不能一起建置；`extern` 的 label 放在另一個 `.asm` 檔（而且排在前面）也能建置，沒人定義時是組譯錯誤；`lang` 欄位。
-- `tests/blocks.test.mjs`（node）：積木的 Lisp 產生器。每種積木產生的文字、預設值、`≠`、list 變成 cons、巢狀 repeat 的計數變數不重複、I/O 位址、Screen 的小函式只加一次；Runtime：用到時 `extern` 放在最前面而且只加一次、要的檔案和順序、沒用到不加、程式自己同名的函式優先、`extern` 那幾行不對到積木、Runtime 類別的積木是填好名字和個數的 call 積木；編譯前回報的問題（不能用的名字、空的凹槽、超過 29 位元、沒有或多個 main、散在外面的積木不編進去）；行號對回積木；存檔再讀回一樣。有 `web/ide.wasm` 時另外把範例 `.blocks` 走一次完整的路（產生 Lisp → `build` → 模擬器）：`sum.blocks` 回傳 55、`counter.blocks` 寫 LED 和七段、`rainbow.blocks` 交換畫面，和 compiler 的錯誤對回積木；每一種積木單獨放進一個小程式都編得過、不會讓 compiler panic；Screen 的積木在 `--min` 下不會碰到 `[opt]` 指令；`make-vector` 積木只送 Lisp，`build` 自己加上 `rt/make_vector.asm`，跑完留下三格都是 7 的 vector。
-- `tests/runtime.rs`：runtime 清單。`make_vector.asm` 列得出來、`extern` 那一行讀得對；每個 runtime 檔自己組譯得過；`runtime` 請求；`;!` 那一行的各種寫法和要跳過的情況（label 沒定義、不是 `rt.`、函式裡的 label、普通的 `;` 註解、只有開頭一樣的 label）；Lisp 檔加上 runtime 檔跑得出答案；`.lisp` 呼叫 `rt.make_vector` 時 `build` 自動加檔案並跑得出答案、自己加了同一個 label 時不再加、沒有呼叫（只寫 `extern`、只有組合語言）時不加、只看運算元不看註解和較長的 label。
+- `tests/blocks.test.mjs`（node）：積木的 Lisp 產生器。每種積木產生的文字、預設值、`≠`、list 變成 cons、巢狀 repeat 的計數變數不重複、I/O 位址、Screen 的小函式只加一次；Runtime：用到時 `extern` 放在最前面而且只加一次、要的檔案和順序、沒用到不加、程式自己同名的函式優先、`extern` 那幾行不對到積木、Runtime 類別的積木是填好名字和個數的 call 積木；`os/` 的函式列在 OS 類別、不在 Runtime，用到時一樣加 `extern` 和檔案；編譯前回報的問題（不能用的名字、空的凹槽、超過 29 位元、沒有或多個 main、散在外面的積木不編進去）；行號對回積木；存檔再讀回一樣。有 `web/ide.wasm` 時另外把範例 `.blocks` 走一次完整的路（產生 Lisp → `build` → 模擬器）：`sum.blocks` 回傳 55、`counter.blocks` 寫 LED 和七段、`rainbow.blocks` 交換畫面，和 compiler 的錯誤對回積木；每一種積木單獨放進一個小程式都編得過、不會讓 compiler panic；Screen 的積木在 `--min` 下不會碰到 `[opt]` 指令；`make-vector` 積木只送 Lisp，`build` 自己加上 `rt/make_vector.asm`，跑完留下三格都是 7 的 vector。
+- `tests/runtime.rs`：runtime 清單。`make_vector.asm` 列得出來、`extern` 那一行讀得對；每個 runtime 檔（`rt/`）自己組譯得過，`os/` 的檔案會用到 OS 和 task 的 label，不單獨組譯；`runtime` 請求；`;!` 那一行的各種寫法和要跳過的情況（label 沒定義、不是 `rt.`、函式裡的 label、普通的 `;` 註解、只有開頭一樣的 label）；Lisp 檔加上 runtime 檔跑得出答案；`.lisp` 呼叫 `rt.make_vector` 時 `build` 自動加檔案並跑得出答案、自己加了同一個 label 時不再加、沒有呼叫（只寫 `extern`、只有組合語言）時不加、只看運算元不看註解和較長的 label。`os/`：找到的檔案都在 `rt/` 或 `os/`；label 的開頭跟著資料夾，`rt/` 裡的 `os.`、`os/` 裡的 `rt.` 都跳過；用一個假的 `os/sys.asm` 測：函式列得出來、程式呼叫 `os.` label 時加檔案、lispc 自己的 `os.fn0`、`os.globals` 不會讓它加、自己加了同一個 label 時不再加。
 - `tests/session.rs`：照網頁的方式送 JSON 請求。測範例程式的 `out`、中斷點停下來和繼續、Over 跑完整個遞迴、Out 回到呼叫者、stack 的 frame 註記和 raw 值、停機和模擬器報錯後停住、語法錯誤和語義錯誤的位置、記憶體各區、cons 和 object 的 Inspector、`--min` 時 `out` 觸發 UNIMPL 而不印出、Board 設的 SW 程式讀得到、`.hex` 的讀法。
 - `tests/views.rs`：反組譯的名字和 label、tagged value 的解讀。
 

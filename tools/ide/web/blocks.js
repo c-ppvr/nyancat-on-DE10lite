@@ -114,8 +114,10 @@ const HELPERS = {
 };
 const HELPER_NEEDS = { "_fill-rect": ["_clamp", "_color-word"] };
 
-// The Lisp runtime: assembly functions in tools/lispc/rt/, found when the
-// IDE is built (tools/ide/src/rt.rs) and handed over by setRuntime().
+// The Lisp runtime and the OS: assembly functions in tools/lispc/rt/ and
+// os/, found when the IDE is built (tools/ide/src/rt.rs) and handed over by
+// setRuntime(). Those in os/ (file "os/...") go in the OS category, the
+// rest in Runtime.
 // Each is { name, params, label, file, decl }, decl being the `extern` line
 // the file gives. A call block whose name is one of them, when no function,
 // assembly function or global of the program has that name, makes the
@@ -139,6 +141,7 @@ const CATS = [
   { id: "lists", name: "Lists", color: "#c25a9a" },
   { id: "funcs", name: "Functions", color: "#d65577" },
   { id: "rt", name: "Runtime", color: "#6d7a8c" },
+  { id: "os", name: "OS", color: "#5b6b9a" },
   { id: "board", name: "Board", color: "#b8962a" },
   { id: "screen", name: "Screen", color: "#4a8fe0" },
 ];
@@ -306,16 +309,18 @@ const PALETTE_ORDER = {
   lists: ["list", "cons", "car", "cdr", "isempty"],
   funcs: ["call"],
   rt: [], // filled from RUNTIME, see paletteItems
+  os: [], // likewise, the functions in os/
   board: ["setleds", "switches", "switch", "sethex", "sethexraw", "wait"],
   screen: ["clear", "rect", "show", "color"],
 };
 
 // What the palette shows for category `cat`: block types, or for the
-// runtime a call block already set to each function, as
-// { t, f, n, tip }.
+// runtime (rt) and the OS (os) a call block already set to each function
+// of that folder, as { t, f, n, tip }.
+const isOsFunc = (fn) => String(fn.file).startsWith("os/");
 function paletteItems(cat) {
-  if (cat !== "rt") return PALETTE_ORDER[cat];
-  return RUNTIME.map((fn) => ({
+  if (cat !== "rt" && cat !== "os") return PALETTE_ORDER[cat];
+  return RUNTIME.filter((fn) => isOsFunc(fn) === (cat === "os")).map((fn) => ({
     t: "call", f: { name: fn.name }, n: fn.params.length,
     tip: `${fn.decl} — in ${fn.file}. Using it adds this extern and the file to the build.`,
   }));
@@ -701,10 +706,11 @@ class BlockEditor {
       this.cats.append(b);
     }
     this.pblocks.replaceChildren();
-    const note = { rt: "Assembly functions from tools/lispc/rt/. Using one adds its extern and its .asm file to the build. Most need the Lisp heap.", lists: "Lists need the Lisp heap (on by default).", screen: "Draw on the hidden picture, then \"show frame\".", board: "SW, LEDR and HEX are on the Board panel." }[this.cat];
+    const note = { rt: "Assembly functions from tools/lispc/rt/. Using one adds its extern and its .asm file to the build. Most need the Lisp heap.", os: "The OS's assembly functions from os/ (those with a ;! line). Using one adds its extern and its .asm file to the build.", lists: "Lists need the Lisp heap (on by default).", screen: "Draw on the hidden picture, then \"show frame\".", board: "SW, LEDR and HEX are on the Board panel." }[this.cat];
     if (note) this.pblocks.append(h("div", "blk-note", note));
     const items = paletteItems(this.cat);
     if (this.cat === "rt" && !items.length) this.pblocks.append(h("div", "blk-note", "No runtime functions were found in tools/lispc/rt/ (or the IDE's wasm is not loaded yet)."));
+    if (this.cat === "os" && !items.length) this.pblocks.append(h("div", "blk-note", "No OS functions were found in os/ (or the IDE's wasm is not loaded yet)."));
     for (const item of items) {
       const b = makeFromPalette(item);
       const el = this.renderBlock(b, true);

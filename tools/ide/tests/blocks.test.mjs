@@ -209,8 +209,31 @@ test("the Runtime palette has a call block per function, set to its name and inp
   assert.ok(!C.serialize({ stacks: [{ x: 0, y: 0, blocks: [b] }] }).includes("rt."));
 }));
 
+// os/ functions (docs/os.md item 9e) come in the same list, with file "os/...".
+const OSF = { name: "saved-ref", params: ["i"], label: "os.saved_ref", file: "os/sys.asm", decl: "(extern (saved-ref i) os.saved_ref)" };
+
+test("os/ functions go in the OS palette, not Runtime", () => {
+  C.setRuntime([...RT, OSF]);
+  try {
+    assert.deepEqual(C.paletteItems("rt").map((x) => x.f.name), ["make-vector", "rt-two"]);
+    assert.deepEqual(C.paletteItems("os").map((x) => x.f.name), ["saved-ref"]);
+    assert.ok(C.CATS.some((c) => c.id === "os"));
+  } finally { C.setRuntime([]); }
+});
+
+test("a call to an os/ function puts its extern at the top and asks for its file", () => {
+  C.setRuntime([...RT, OSF]);
+  try {
+    const g = gen([main(B("result", {}, { v: callB("saved-ref", B("num", { v: "0" })) }))]);
+    assert.deepEqual(g.problems, []);
+    assert.ok(g.code.includes("(extern (saved-ref i) os.saved_ref)"));
+    assert.deepEqual(g.runtime, ["os/sys.asm"]);
+  } finally { C.setRuntime([]); }
+});
+
 test("without a runtime list the palette is empty and a call is a plain call", () => {
   assert.deepEqual(C.paletteItems("rt"), []);
+  assert.deepEqual(C.paletteItems("os"), []);
   const g = gen([main(B("result", {}, { v: callB("make-vector", B("num", { v: "1" }), B("num", { v: "2" })) }))]);
   assert.ok(!g.code.includes("extern"));
   assert.deepEqual(g.runtime, []);

@@ -466,6 +466,7 @@ function renderGenerated(name, hitLine) {
   for (const g of generated) {
     if (name && g.name !== name) continue;
     const note = g.trap_table ? `; ${g.name} — Lisp runtime: the trap table and rt.dispatch, put first in every Lisp build`
+      : g.runtime && String(g.name).startsWith("os/") ? `; ${g.name} — OS file, added because the program calls it`
       : g.runtime ? `; ${g.name} — Lisp runtime, added because the program calls it`
       : `; ${g.name} — lispc's output for ${g.file}`;
     pane.append(el("div", "muted", note));

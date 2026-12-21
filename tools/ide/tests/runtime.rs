@@ -32,7 +32,7 @@ fn make_vector_is_listed() {
 }
 
 /// Every listed function is in a file that is listed too, and every runtime
-/// file assembles on its own.
+/// file (`rt/`) assembles on its own.
 #[test]
 fn every_file_assembles() {
     let names: Vec<_> = rt::files().iter().map(|(n, _)| *n).collect();
@@ -43,7 +43,9 @@ fn every_file_assembles() {
             f.file
         );
     }
-    for (name, text) in rt::files() {
+    // Only rt/: an os/ file may name labels of the OS and the task
+    // (os.globals, nyan.start, docs/os.md item 9e), defined elsewhere.
+    for (name, text) in rt::files().iter().filter(|(n, _)| n.starts_with("rt/")) {
         let r = call(json!({ "cmd": "assemble", "files": [{ "name": name, "text": text }] }));
         assert_eq!(r["ok"], true, "{name}: {r}");
     }
@@ -190,7 +192,10 @@ fn needed_reads_calls_not_comments() {
         .iter()
         .find(|(n, _)| *n == "rt/make_vector.asm")
         .unwrap();
-    assert_eq!(rt::labels_in(text), vec!["rt.make_vector"]);
+    assert_eq!(
+        rt::labels_in("rt/make_vector.asm", text),
+        vec!["rt.make_vector"]
+    );
     let names = |compiled: &str| -> Vec<&str> {
         rt::needed(compiled, &[])
             .into_iter()
@@ -325,4 +330,108 @@ fn asm_build_gets_no_handlers() {
     assert_eq!(built["ok"], true, "{built}");
     assert_eq!(built["generated"], json!([]));
     assert!(built["labels"].get("rt.dispatch").is_none());
+}
+
+// ===== os/ (docs/os.md item 9e): the OS's assembly files =====
+
+/// A made-up `os/sys.asm`: two OS functions, the way item 9e names them.
+/// os/ may not exist yet, so these tests do not read the real folder.
+const OS_SYS: &str = "\
+;! (extern (saved-ref i) os.saved_ref)
+os.saved_ref:
+        ldarg 0
+        ret
+;! (extern (use-os-globals) os.use_os_globals)
+os.use_os_globals:
+        pushraw os.globals
+        wrreg gb
+        pushnil
+        ret
+os.use_os_globals.unused:
+        ret
+";
+
+/// Every file found is in `rt/` or `os/`.
+#[test]
+fn files_are_in_rt_or_os() {
+    for (name, _) in rt::files() {
+        assert!(name.starts_with("rt/") || name.starts_with("os/"), "{name}");
+    }
+}
+
+/// A file's functions use its folder's prefix: `rt.` in `rt/`, `os.` in
+/// `os/`.
+#[test]
+fn prefix_follows_the_folder() {
+    assert_eq!(rt::prefix("rt/make_vector.asm"), "rt.");
+    assert_eq!(rt::prefix("os/sys.asm"), "os.");
+    assert_eq!(rt::prefix("x.asm"), "rt.");
+}
+
+/// An `os/` file lists its `os.` functions; the `extern` line is copied as
+/// it is.
+#[test]
+fn os_functions_are_listed() {
+    let got = rt::funcs_in("os/sys.asm", OS_SYS);
+    let names: Vec<_> = got.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["saved-ref", "use-os-globals"]);
+    assert_eq!(got[0].label, "os.saved_ref");
+    assert_eq!(got[0].file, "os/sys.asm");
+    assert_eq!(got[0].decl, "(extern (saved-ref i) os.saved_ref)");
+}
+
+/// A label with the other folder's prefix is skipped: `os.` in `rt/`,
+/// `rt.` in `os/`.
+#[test]
+fn wrong_prefix_is_skipped() {
+    assert_eq!(rt::funcs_in("rt/sys.asm", OS_SYS), vec![]);
+    let rt_in_os = ";! (extern (f) rt.f)\nrt.f:\n        ret\n";
+    assert_eq!(rt::funcs_in("os/x.asm", rt_in_os), vec![]);
+}
+
+/// The labels of an `os/` file: `os.<name>:` only, not
+/// `os.<name>.<more>:`.
+#[test]
+fn os_labels() {
+    assert_eq!(
+        rt::labels_in("os/sys.asm", OS_SYS),
+        ["os.saved_ref", "os.use_os_globals"]
+    );
+}
+
+/// An `os/` file is added when the program calls one of its labels, and
+/// not for lispc's own `os.` labels (`os.fn0`, `os.globals`) or when an
+/// included file defines the label.
+#[test]
+fn os_file_is_added_when_called() {
+    let files = [
+        ("rt/make_vector.asm", "rt.make_vector:\n        ret\n"),
+        ("os/sys.asm", OS_SYS),
+    ];
+    let names = |compiled: &str, asm: &[(String, String)]| -> Vec<&str> {
+        rt::needed_in(&files, compiled, asm)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect()
+    };
+    assert_eq!(names("        call os.saved_ref, 1\n", &[]), ["os/sys.asm"]);
+    assert_eq!(
+        names("        pushraw os.globals\n        call os.fn0, 0\n", &[]),
+        Vec::<&str>::new()
+    );
+    let own = vec![(
+        "mine.asm".to_string(),
+        "os.saved_ref:\n        ret\n".to_string(),
+    )];
+    assert_eq!(
+        names("        call os.saved_ref, 1\n", &own),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        names(
+            "        call rt.make_vector, 2\n        call os.saved_ref, 1\n",
+            &[]
+        ),
+        ["rt/make_vector.asm", "os/sys.asm"]
+    );
 }

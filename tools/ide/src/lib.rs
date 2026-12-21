@@ -154,8 +154,8 @@ fn is_lisp(file: &Value, name: &str) -> bool {
 /// runtime's copy is added and listed in `generated` with
 /// `"runtime": true, "trap_table": true`.
 ///
-/// A Lisp program that calls a runtime function (`tools/lispc/rt/`) gets
-/// its file added after the others, unless one of them (or handlers.asm)
+/// A Lisp program that calls a runtime function (`tools/lispc/rt/`) or an
+/// OS function (`os/`, see src/rt.rs) gets its file added after the others, unless one of them (or handlers.asm)
 /// defines the label; it is listed in `generated` with `"runtime": true`.
 ///
 /// The answer is the `assemble` answer plus `"lisp": true|false`,
@@ -223,7 +223,8 @@ fn build(req: &Value) -> Result<Value, String> {
             }),
         };
     }
-    // Runtime files the Lisp program calls (tools/lispc/rt/, see src/rt.rs),
+    // Runtime and OS files the Lisp program calls (tools/lispc/rt/ and os/,
+    // see src/rt.rs),
     // unless an included file (or handlers.asm) already defines the label.
     // The program still writes the `extern` itself; blocks write it for the
     // person.
