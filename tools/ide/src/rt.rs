@@ -17,6 +17,20 @@ pub fn files() -> &'static [(&'static str, &'static str)] {
     files::FILES
 }
 
+/// The trap table and `rt.dispatch`. Every Lisp build puts it first, so the
+/// table starts at address 0 and lispc's output follows it (decided by the
+/// lispc owner, 2026-12-21; see the top of tools/lispc/rt/handlers.asm).
+pub const HANDLERS: &str = "rt/handlers.asm";
+
+/// A label only the trap table file defines: a file that defines it is a
+/// copy of handlers.asm (maybe changed) and takes its place.
+pub const HANDLERS_LABEL: &str = "rt.dispatch";
+
+/// `rt/handlers.asm` as `(name, text)`.
+pub fn handlers() -> Option<(&'static str, &'static str)> {
+    files().iter().find(|(name, _)| *name == HANDLERS).copied()
+}
+
 /// One runtime function.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Func {
@@ -80,7 +94,7 @@ fn parse_decl(decl: &str) -> Option<(String, Vec<String>, String)> {
 }
 
 /// Whether `text` has a line starting with `label:`.
-fn defines(text: &str, label: &str) -> bool {
+pub fn defines(text: &str, label: &str) -> bool {
     text.lines().any(|l| {
         l.trim_start()
             .strip_prefix(label)

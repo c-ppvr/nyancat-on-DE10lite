@@ -145,14 +145,18 @@ fn is_lisp(file: &Value, name: &str) -> bool {
 /// together with the assembly files, as
 /// `lispc -o foo.lisp.s foo.lisp && asm -o out.hex foo.lisp.s a.asm` would.
 ///
-/// At most one Lisp file: its output starts with `jmp foo.start` and
-/// `.org 516` (the reset jump and the trap table), so it is put first
-/// whatever its place in the list. Assembly files after it can hold the
-/// labels its `extern`s name.
+/// At most one Lisp file. A Lisp build always starts with
+/// `tools/lispc/rt/handlers.asm` (the reset jump, the trap table and
+/// `rt.dispatch`, from address 0), then the Lisp file's output, whatever its
+/// place in the list, then the assembly files, which can hold the labels
+/// its `extern`s name. If one of the assembly files defines `rt.dispatch`,
+/// it is a copy of handlers.asm and goes first in its place; otherwise the
+/// runtime's copy is added and listed in `generated` with
+/// `"runtime": true, "trap_table": true`.
 ///
 /// A Lisp program that calls a runtime function (`tools/lispc/rt/`) gets
-/// its file added after the others, unless one of them defines the label;
-/// it is listed in `generated` with `"runtime": true`.
+/// its file added after the others, unless one of them (or handlers.asm)
+/// defines the label; it is listed in `generated` with `"runtime": true`.
 ///
 /// The answer is the `assemble` answer plus `"lisp": true|false`,
 /// `"stage": "compile"|"assemble"` (where it failed) and
@@ -202,14 +206,37 @@ fn build(req: &Value) -> Result<Value, String> {
         }
     }
     let lisp = !generated.is_empty();
+    // The trap table goes first in every Lisp build: the person's own copy
+    // (a file that defines rt.dispatch) if there is one, else the runtime's.
+    let mut handlers = None;
+    if lisp {
+        let own = asm_files
+            .iter()
+            .position(|(_, text)| rt::defines(text, rt::HANDLERS_LABEL));
+        handlers = match own {
+            Some(i) => Some(asm_files.remove(i)),
+            None => rt::handlers().map(|(name, text)| {
+                generated.push(json!({
+                    "file": null, "name": name, "asm": text, "runtime": true, "trap_table": true,
+                }));
+                (name.to_string(), text.to_string())
+            }),
+        };
+    }
     // Runtime files the Lisp program calls (tools/lispc/rt/, see src/rt.rs),
-    // unless an included file already defines the label. The program still
-    // writes the `extern` itself; blocks write it for the person.
+    // unless an included file (or handlers.asm) already defines the label.
+    // The program still writes the `extern` itself; blocks write it for the
+    // person.
     if let Some((_, compiled)) = sources.first() {
-        for (name, text) in rt::needed(compiled, &asm_files) {
+        let mut known = asm_files.clone();
+        known.extend(handlers.clone());
+        for (name, text) in rt::needed(compiled, &known) {
             generated.push(json!({ "file": null, "name": name, "asm": text, "runtime": true }));
             asm_files.push((name.to_string(), text.to_string()));
         }
+    }
+    if let Some(h) = handlers {
+        sources.insert(0, h);
     }
     sources.extend(asm_files);
 

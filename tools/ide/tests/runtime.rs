@@ -127,13 +127,14 @@ fn lisp_with_runtime_file_runs() {
 const MV_SRC: &str = "(extern (make-vector n x) rt.make_vector)\n\
                       (define (main) (+ 0 (vector-length (make-vector 5 7))))";
 
-/// The runtime files `generated` lists as added by the build.
+/// The runtime files `generated` lists as added by the build because the
+/// program calls them (the trap table, added to every Lisp build, left out).
 fn added(built: &Value) -> Vec<String> {
     built["generated"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|g| g["runtime"] == true)
+        .filter(|g| g["runtime"] == true && g["trap_table"] != true)
         .map(|g| g["name"].as_str().unwrap().to_string())
         .collect()
 }
@@ -212,4 +213,116 @@ fn needed_reads_calls_not_comments() {
         names("        call rt.make_vectorx, 2\n"),
         Vec::<&str>::new()
     );
+}
+
+// ===== the trap table: rt/handlers.asm first in every Lisp build =====
+
+/// The page's `load` and `run` with a heap; gives the `run` answer's state.
+fn run_built(built: &Value) -> Value {
+    call(json!({
+        "cmd": "load", "words": built["words"], "labels": built["labels"], "min": false,
+        "regs": { "hp": 0x1_4000, "hl": 0x1_8000, "env": 0 },
+    }));
+    call(json!({ "cmd": "run", "max": 200_000, "until": null }))["state"].clone()
+}
+
+/// Whether `generated` lists the runtime's handlers.asm as the trap table.
+fn has_trap_table(built: &Value) -> bool {
+    built["generated"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|g| g["trap_table"] == true && g["name"] == rt::HANDLERS)
+}
+
+/// handlers.asm is in the runtime, and is the only file that defines
+/// rt.dispatch.
+#[test]
+fn handlers_file_is_found() {
+    let (_, text) = rt::handlers().expect("rt/handlers.asm not found");
+    assert!(rt::defines(text, rt::HANDLERS_LABEL));
+    for (name, text) in rt::files() {
+        if *name != rt::HANDLERS {
+            assert!(!rt::defines(text, rt::HANDLERS_LABEL), "{name}");
+        }
+    }
+}
+
+/// A Lisp build gets handlers.asm first, without sending it: the 129-entry
+/// trap table fills 0..515, rt.dispatch is at 516, and lispc's output starts
+/// where handlers.asm ends (`lisp.start`). It still runs to main's result.
+#[test]
+fn lisp_build_starts_with_handlers() {
+    let built = call(
+        json!({ "cmd": "build", "files": [{ "name": "v.lisp", "text": "(define (main) 5)" }] }),
+    );
+    assert_eq!(built["ok"], true, "{built}");
+    assert!(has_trap_table(&built), "{built}");
+    assert_eq!(built["labels"]["rt.dispatch"], 516);
+    assert_eq!(built["labels"]["lisp.start"], built["labels"]["v.start"]);
+    // generated[0] is still lispc's output (the page shows it first).
+    assert_eq!(built["generated"][0]["name"], "v.lisp.s");
+    let st = run_built(&built);
+    assert_eq!(st["stopped"]["kind"], "halt", "{st}");
+    assert_eq!(st["status"]["in_trap"], false, "{st}");
+    assert_eq!(st["top"]["desc"], "fix 5");
+}
+
+/// A trap with no handler goes through the table to rt.dispatch and halts
+/// at rt.trap.halt, with in_trap still 1 and CAUSE 1 (TYPE_ERROR).
+#[test]
+fn lisp_trap_halts_in_rt_trap_halt() {
+    let built = call(
+        json!({ "cmd": "build", "files": [{ "name": "v.lisp", "text": "(define (main) (+ 1 #nil))" }] }),
+    );
+    assert_eq!(built["ok"], true, "{built}");
+    let st = run_built(&built);
+    assert_eq!(st["stopped"]["kind"], "halt", "{st}");
+    assert_eq!(st["stopped"]["pc"], built["labels"]["rt.trap.halt"], "{st}");
+    assert_eq!(st["status"]["in_trap"], true, "{st}");
+    assert_eq!(st["cause_name"], "type_error", "{st}");
+}
+
+/// A program that calls set-trap-handler (a label in handlers.asm) does not
+/// get handlers.asm a second time: no duplicate label. What the handler
+/// does is tested in tools/lispc/tests/rt_handlers.rs.
+#[test]
+fn set_trap_handler_does_not_add_handlers_twice() {
+    let src = "(extern (set-trap-handler cause handler) rt.set_trap_handler)\n\
+               (define (h c e) 1)\n\
+               (define (main) (let ((old (set-trap-handler 3 h))) 0))";
+    let built = call(json!({ "cmd": "build", "files": [{ "name": "v.lisp", "text": src }] }));
+    assert_eq!(built["ok"], true, "{built}");
+    assert_eq!(added(&built), Vec::<String>::new());
+    assert!(has_trap_table(&built));
+    let st = run_built(&built);
+    assert_eq!(st["stopped"]["kind"], "halt", "{st}");
+    assert_eq!(st["top"]["desc"], "fix 0");
+}
+
+/// The person's own copy of handlers.asm (a file that defines rt.dispatch,
+/// here listed after the Lisp file) goes first in its place; the runtime's
+/// copy is not added.
+#[test]
+fn own_handlers_copy_goes_first() {
+    let (_, text) = rt::handlers().unwrap();
+    let built = call(json!({ "cmd": "build", "files": [
+        { "name": "v.lisp", "text": "(define (main) 5)" },
+        { "name": "my_handlers.asm", "text": text },
+    ]}));
+    assert_eq!(built["ok"], true, "{built}");
+    assert!(!has_trap_table(&built), "{built}");
+    assert_eq!(built["labels"]["rt.dispatch"], 516);
+    assert_eq!(built["labels"]["lisp.start"], built["labels"]["v.start"]);
+    assert_eq!(run_built(&built)["top"]["desc"], "fix 5");
+}
+
+/// An assembly-only build gets no handlers.asm: it writes its own table.
+#[test]
+fn asm_build_gets_no_handlers() {
+    let built =
+        call(json!({ "cmd": "build", "files": [{ "name": "a.asm", "text": "        halt\n" }] }));
+    assert_eq!(built["ok"], true, "{built}");
+    assert_eq!(built["generated"], json!([]));
+    assert!(built["labels"].get("rt.dispatch").is_none());
 }
