@@ -2,7 +2,7 @@
 
 Dec 16, 2026 · [Brian Duan](https://github.com/iceice666)
 
-> **狀態（2026-12-16）**：組員 1 正在逐題決定 OS v1 的做法，還沒有程式。本檔只記決定和理由，沒有 OS 的程式碼；照 [ai-policy.md](ai-policy.md)，OS 核心由負責人自己寫。OS v1 要做到什麼寫在 [spec.md](spec.md) 的「軟體 → OS」，本檔只寫怎麼做。標「和組員 4 一起定」「全組定」的題目還沒定。
+> **狀態（2026-12-16；2026-12-21 更新）**：組員 1 正在逐題決定 OS v1 的做法，還沒有程式。12/21 第 7 題改成用 `tools/lispc/rt/handlers.asm` 的進入點表，第 1、2c、3、4、8 題受影響的地方標了「還沒定」，見「還沒定的事」；同日第 9 題改成 trap 裡的程式可以用 Lisp 寫。本檔只記決定和理由，沒有 OS 的程式碼。OS v1 要做到什麼寫在 [spec.md](spec.md) 的「軟體 → OS」，本檔只寫怎麼做。標「和組員 4 一起定」「全組定」的題目還沒定。
 
 ## 範圍
 
@@ -22,18 +22,37 @@ OS v1 對應功能清單的 N5，只有一個 task，就是彩虹貓：
 | 2 | OS 的 stack 和變數放在哪裡 | 都在前 64 KB 裡；彩虹貓沿用 reset 時從 `0x10000` 開始的 stack | 2026-12-16，組員 1 定 |
 | 2a | OS 的 stack 要不要緊貼 I/O 暫存器（`0xFF00`） | 不貼，上面留一段空隙 | 2026-12-16，組員 1 定 |
 | 2b | OS 的 stack 多大 | 1 KB | 2026-12-16，組員 1 定 |
-| 2c | OS 的 stack 放在哪一段 | `0xF800`–`0xFBFF`，空隙 `0xFC00`–`0xFEFF`（768 bytes）；程式碼和資料只能放在 `0x0400`–`0xF7FF` | 2026-12-16，組員 1 定 |
-| 3 | 開機後怎麼讓彩虹貓開始跑 | 共用 vblank handler 的出口：開機時把彩虹貓的起始狀態寫好，跳到出口那一段 | 2026-12-16，組員 1 定 |
-| 3a | 開機時還要設哪些暫存器 | OS 把 `HP`、`HL`、`ENV` 設成 0；`GB` 由彩虹貓自己設 | 2026-12-16，組員 1 定 |
+| 2c | OS 的 stack 放在哪一段 | `0xF800`–`0xFBFF`，空隙 `0xFC00`–`0xFEFF`（768 bytes）；程式碼和資料只能放在 `0x0400`–`0xF7FF`（12/21 改成 `0xF3FF`，`0xF400`–`0xF7FF` 給 OS 的 heap，見 3b） | 2026-12-16，組員 1 定；2026-12-21 改 |
+| 3 | 開機後怎麼讓彩虹貓開始跑 | 共用 vblank handler 的出口：開機時把彩虹貓的起始狀態寫好，跳到出口那一段（12/21 改：OS 的 `main` 掛好 handler 後執行 `trap user`，用 OS 內部的「開始第一個 task」編號；第 128 格的 handler 呼叫切換 task 的組合語言函式，寫好狀態再 `iret`。開機和切換 task 共用這個函式） | 2026-12-16，組員 1 定；2026-12-21 改 |
+| 3f | 開機時用哪一段 stack | reset 的 `0x10000`，`bootstrap.asm` 不換 | 2026-12-21，組員 1 定 |
+| 3g | 「開始第一個 task」的編號 | −1，OS 內部用；只在開機時有效，之後當成不認得的編號；不帶參數 | 2026-12-21，組員 1 定 |
+| 3h | OS 的檔案放在哪裡 | `os/`：`bootstrap.asm`、OS 的程式、8f 的小函式 | 2026-12-21，組員 1 定 |
+| 3a | 開機時還要設哪些暫存器 | OS 把 `HP`、`HL`、`ENV` 設成 0；`GB` 由彩虹貓自己設（12/21 改：`HP`、`HL` 不再設成 0，見 3b、3c） | 2026-12-16，組員 1 定；2026-12-21 改 |
+| 3b | OS 自己的 heap | `0xF400`–`0xF7FF`（1 KB），OS 一開始就設 `HP`、`HL`；Lisp handler 的 closure 配在這裡 | 2026-12-21，組員 1 定 |
+| 3c | 交給 task 時 `HP`、`HL` | task 另外一段 heap，交給 task 前換成那一段；位址和大小還沒定 | 2026-12-21，組員 1 定 |
+| 3d | OS 怎麼在 `init` 之前設好 `HP`、`HL` | 在 handlers.asm 和 OS 的程式（`os.asm`）之間放 `bootstrap.asm` | 2026-12-21，組員 1 定 |
 | 4 | 出錯並顯示 `CAUSE` 之後怎麼停 | `halt` | 2026-12-16，組員 1 定 |
-| 7 | 進入點表怎麼填 | 第 1–9 格都 `jmp` 到同一條出錯的路；其他空格留 assembler 填的 `halt` | 2026-12-16，組員 1 定 |
+| 4a | 出錯的路在哪裡 | `rt.trap.halt`：用組合語言寫進七段再 `halt`。OS v1 不替第 1–9 格掛出錯的 handler，沒掛的 trap 和 handler 回傳 abort 都到這裡 | 2026-12-21，組員 1 定 |
+| 4b | 七段顯示什麼 | 6 位全用，十六進位：cause 2 位 + `EPC` 的低 16 位元 4 位 | 2026-12-21，組員 1 定 |
+| 4c | handler 自己出錯（巢狀錯誤） | 接受：CPU 直接停機，七段停在舊的值；不加額外的 LED | 2026-12-21，組員 1 定 |
+| 7 | 進入點表怎麼填 | 用 `tools/lispc/rt/handlers.asm`：第 1–128 格都 `jmp rt.dispatch`，OS 的 handler 掛進 `rt.handlers`。原本的做法（第 1–9 格 `jmp` 到同一條出錯的路，其他空格留 `halt`）改掉 | 2026-12-16 組員 1 定；2026-12-21 組員 1 改 |
 | 8 | `trap user` 在 OS v1 做什麼 | 先當成系統呼叫的入口；呼叫規則見第 8 題各小題 | 2026-12-16，組員 1 定 |
 | 8a | 系統呼叫的編號和參數放在哪裡 | 放在呼叫者自己的 stack 上：先推參數，最後推編號 | 2026-12-16，組員 1 定 |
-| 8b | v1 有哪些系統呼叫 | 只有一個 `yield`，編號 0，v1 什麼都不做就回去 | 2026-12-16，組員 1 定 |
+| 8b | v1 有哪些系統呼叫 | 只有一個 `yield`，編號 0，v1 什麼都不做就回去（12/21 改：回傳 `#nil`，見 8h；另外有 OS 內部用的 −1，見 3g） | 2026-12-16，組員 1 定；2026-12-21 改 |
 | 8c | 不認得的編號怎麼辦 | 當成錯誤：走出錯的路，七段顯示 `CAUSE`（128）後 `halt` | 2026-12-16，組員 1 定 |
 | 8d | 編號用 FIXNUM 還是 raw value | FIXNUM（用 `pushi`） | 2026-12-16，組員 1 定 |
+| 8e | Lisp 的 handler 怎麼拿到存下的 `SP` | `rt.dispatch` 把它存在前 64 KB 的一個固定變數；handler 用組合語言的小函式讀、改；resume 的出口從這個變數讀回 `SP` | 2026-12-21，組員 1 定 |
+| 8f | Lisp 的 handler 怎麼讀寫 tagged 的值 | 組合語言的小函式，用 `extern` 呼叫，介面是通用的：讀、改存下的 `SP`，讀、寫某個位址上的 tagged 字 | 2026-12-21，組員 1 定 |
+| 8g | 呼叫的一方怎麼發出系統呼叫 | 通用的組合語言包裝（`syscall` 這類），照參數個數分幾個 | 2026-12-21，組員 1 定 |
+| 8h | 包裝和小函式的名字、檔案、回傳值 | 包裝 `syscall0`–`syscall3` 放 `tools/lispc/rt/syscall.asm`；8f 的小函式 `saved-sp`、`set-saved-sp!`、`peek`、`poke!` 放 `os/`；每個系統呼叫都剛好留一個回傳值，沒有就留 `#nil` | 2026-12-21，組員 1 定 |
+| 9 | trap 裡的程式用什麼寫 | 可以用 Lisp，但只能用一部分寫法；trap 的進出、換 stack、切換 task 這幾小段用組合語言 | 2026-12-21，組員 1 定 |
+| 9a | Lisp 的 handler 用哪一段 stack | OS 的 stack：`rt.dispatch` 先存下被中斷的 task 的 `SP`、換到 OS 的 stack，再 `callc` handler | 2026-12-21，組員 1 定 |
+| 9b | handler 裡的 `GB` | 每個 handler 自己處理：用到 OS 的全域變數時，自己換成 OS 的 `GB`，回去前換回來；`rt.dispatch` 不動 `GB` | 2026-12-21，組員 1 定 |
+| 10 | 一般程式怎麼掛 handler | 不用 handlers.asm 的 `set-trap-handler`（它直接寫 `rt.handlers`），改用 OS 提供的；OS 提供的怎麼做還沒定 | 2026-12-21，組員 1 定 |
 
 ### 1. OS 自己一段 stack
+
+> **12/21**：第 7 題改用 handlers.asm 之後，`rt.dispatch` 在被中斷的程式的 stack 上呼叫 handler。同日第 9a 題定了：`rt.dispatch` 先換到 OS 的 stack 再呼叫 handler，這一題的做法照舊成立，只是換 stack 的程式在 `rt.dispatch` 裡。
 
 中斷進來時 `SP` 還是彩虹貓的。OS 進來後先把彩虹貓的 `SP` 存起來，再用 `wrreg sp` 換到 OS 自己的 stack；要回彩虹貓時換回原本的 `SP`，再 `iret`。出錯的路也換到 OS 的 stack，只是不換回來。
 
@@ -91,9 +110,11 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 ### 2c. OS 的 stack 在 `0xF800`–`0xFBFF`
 
+> **12/21**：handlers.asm 的程式碼從 `0x204` 開始，不是這裡寫的 `0x0400`（第 7 題），還沒定。
+
 - OS 的 stack 是 `0xF800`–`0xFBFF`。`SP` 指下一個空格、往高位址長，所以換到 OS 的 stack 時 `SP` 設成 `0xF800`，用 `.equ` 取名字，中斷時用 `pushraw` 推它（`pushraw` 把 16 位元 zero-extend，`0xF800` 不會變成負數）。
 - 空隙是 `0xFC00`–`0xFEFF`，768 bytes，不放程式也不放資料。
-- 程式碼和資料（OS、彩虹貓、圖塊資料）只能放在 `0x0400`–`0xF7FF`。assembler 不檢查這件事，組譯完要看最後的位址有沒有超過。
+- 程式碼和資料（OS、彩虹貓、圖塊資料）只能放在 `0x0400`–`0xF7FF`。assembler 不檢查這件事，組譯完要看最後的位址有沒有超過。（12/21 改：上限變成 `0xF3FF`，`0xF400`–`0xF7FF` 給 OS 的 heap，見 3b。）
 
 為什麼：兩端都對齊 1 KB，位址好記。stack 多用了將近 3/4 個 stack 也還在空隙裡。
 
@@ -101,7 +122,33 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 沒選的做法：**`0xFA00`–`0xFDFF`，空隙 256 bytes**。程式碼區多 512 bytes，但可以多用的空間只有 64 個字。
 
-### 3. 開機共用 vblank handler 的出口
+### 3. 開機經過一次 trap，和切換 task 共用同一個組合語言函式
+
+2026-12-21 組員 1 改（12/16 的做法在這一節後半）。開機的路是：
+
+1. reset → handlers.asm 第 0 格 `jmp lisp.start` → `bootstrap.asm` 設好 OS 的 `HP`、`HL`（3b、3d）。
+2. OS 的 lispc 起始程式：`wrreg gb`、`call 名字.init`，再 `call` OS 的 `main`。這一路都用 reset 時的 stack，從 `0x10000` 開始（3f）。
+3. OS 的 `main` 掛好 vblank（第 16 格）和系統呼叫（第 128 格）的 handler，再執行 `trap user`，用一個 OS 內部用的「開始第一個 task」編號。
+4. 第 128 格的 handler 認出這個編號，呼叫切換 task 的組合語言函式（9a、9c）。這個函式不會回來：寫好 `SP` = `0x10000`、`FP` = 0、`ENV` = 0、`HP` 和 `HL` = task 自己的一段（3c）、`EPC` = 彩虹貓的起點、打開 IE，再 `iret`。`GB` 照 3a 由彩虹貓自己設。
+5. vblank 平常的出口走 `rt.dispatch` 的 resume：換回存下的 `SP` 再 `iret`（9a），其他暫存器不動。到 X1，要切換 task 時 vblank 的 handler 改成呼叫同一個切換 task 的函式。
+
+為什麼要經過一次 trap：開機時不在 trap 裡（`in_trap` = 0）。如果在一般模式下打開 IE 再 `iret`，兩條指令中間只要有 vblank 待處理，中斷就會進來，`EPC` 被蓋成那條 `iret` 自己；handler 回去後再執行那條 `iret`，`PC` = `EPC` 跳回自己，卡死。先寫 IE 或先寫 `EPC` 都一樣，最後一次寫 `EPC` 到 `iret` 之間一定有空檔。12/16 的做法也有這個空檔。在 trap 裡（`in_trap` = 1）打開 IE，中斷會等到 `iret` 清掉 `in_trap`、跳到彩虹貓的第一條之後才進來，`EPC` 是對的。這就是下面提到的 FreeRTOS 的做法。
+
+為什麼要用組合語言函式，不讓 handler 正常回傳：handler 從 `rt.dispatch` 正常回傳時，`ret` 會把 `FP`、`ENV` 換回 OS 開機時的值，彩虹貓拿到的 `FP` 不是 0（spec：OS 啟動新 task 時把 `FP` 設成 0）。Lisp 的 handler 也不能自己 `wrreg fp`，會弄壞自己的 frame。
+
+為什麼開機留在 `0x10000`（3f）：`bootstrap.asm` 不用多換一次 stack。交接時 `SP` 重新設成 `0x10000`，OS 開機留下的 frame 直接丟掉；OS 的 `main` 不會再回來。代價是開機時 OS 用的 stack 和彩虹貓之後用的是同一段，開機時在那裡留下的值，彩虹貓不能當成初始值。沒選的做法是讓 `bootstrap.asm` 先換到 OS 的 stack（`0xF800`）：開機和 handler 用同一段 stack 比較一致，但 `bootstrap.asm` 多幾條指令，而且第 128 格的 handler 進來時 `rt.dispatch` 會從 `0xF800` 重新開始，蓋掉開機時的 frame（反正也用不到了）。
+
+下面 12/16 的理由 2（啟動新程式和回到被中斷的程式走同一條路）照樣成立，只是「同一條路」從「vblank handler 的出口」變成「切換 task 的組合語言函式」：開機就是「切換到 task 0」，X1 的排程器不用分新的還是舊的 task。
+
+代價：
+
+- 系統呼叫的 handler 要認得一個 OS 內部用的編號，程式呼叫到它時怎麼辦，還沒定（3g）。
+- 切換 task 的函式要知道彩虹貓的那組起始狀態放在哪裡，和 9c「狀態存在哪裡」是同一個問題。
+- 開機多走一次 trap，只有一次，不影響。
+
+沒選的做法：OS 的 `main` 直接呼叫切換 task 的函式，不經過 trap。少一次 trap、不用內部編號；但就是上面那個打開 IE 和 `iret` 之間的空檔。
+
+#### 12/16 的做法（12/21 改掉）
 
 第 1 題定了 handler 的出口：把存下來的彩虹貓 `SP` 讀回來，`wrreg sp` 換回去，再 `iret`。開機時 OS 把彩虹貓的起始狀態寫進同樣的地方，再跳到出口那一段：
 
@@ -128,7 +175,7 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 | 暫存器 | 誰設 | 值 | 為什麼 |
 | --- | --- | --- | --- |
-| `HP`、`HL` | OS | 都是 0 | 彩虹貓不用 heap。萬一配置記憶體，`HP + 大小 > HL`，馬上觸發 HEAP_FULL，走出錯的路顯示 `CAUSE`。12/22 的 CPU 上配置指令本來就是 UNIMPL，差別只在模擬器上 |
+| `HP`、`HL` | OS | 都是 0（12/21 改：OS 先用自己的一段，交給 task 前換成 task 的一段，見 3b、3c） | 彩虹貓不用 heap。萬一配置記憶體，`HP + 大小 > HL`，馬上觸發 HEAP_FULL，走出錯的路顯示 `CAUSE`。12/22 的 CPU 上配置指令本來就是 UNIMPL，差別只在模擬器上 |
 | `ENV` | OS | 0，就是 NIL | 用到 `ldenv`、`stenv` 會觸發 TYPE_ERROR |
 | `GB` | 彩虹貓自己 | 彩虹貓的全域區 | OS 不用知道彩虹貓的資料放在哪裡，由組員 2 自己決定。主流的做法也是這樣：RISC-V 的 `gp` 是程式自己的啟動碼設的，不是 OS。到 X1，OS 切換 task 時本來就要存、讀每個 task 的 `GB`，第一次切換時存下來的就是程式自己設的值 |
 
@@ -136,7 +183,83 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 沒選的做法：OS 開機時用約定好的 label（例如 `nyan.globals`）設 `GB`。程式的第一條指令執行時所有狀態都已經準備好，和第 3 題的想法一致；但每支程式都要提供這個固定名字的 label，不用全域變數的程式也一樣，名字還要全組講好。
 
+### 3b. OS 自己的 heap：`0xF400`–`0xF7FF`
+
+2026-12-21 組員 1 定：OS 的 heap 是 `0xF400`–`0xF7FF`，1 KB，緊貼在 OS 的 stack（`0xF800`，第 2c 題）下面。OS 一開始就把 `HP` 設成 `0xF400`、`HL` 設成 `0xF800`，之後才做任何配置。
+
+為什麼：
+
+- Lisp 的 handler 是 closure，掛之前要 `makeclosure`（頂層函式當值、`lambda` 都是），要配置記憶體（第 9 題）。第 3a 題原本把 `HP`、`HL` 設成 0，第一次配置就 HEAP_FULL，這時還沒有 handler，CPU 停在 `rt.trap.halt`。
+- 放在前 64 KB，和第 2 題「OS 的東西都在前 64 KB」一致，兩個位址都在 16 位元內，用 `pushraw` 就推得上去。
+- OS 開機要配置的只有幾個 handler 的 closure，一個 8 bytes，1 KB 很夠。trap 裡的 Lisp 不能配置記憶體（第 9 題），所以 OS 的 heap 只在開機時用，不需要 GC。
+
+代價：
+
+- 程式碼區的上限從 `0xF7FF` 降到 `0xF3FF`，少 1 KB。
+- 「一開始」要早於 OS 的 Lisp 程式第一次配置。lispc 的起始程式是 `pushraw 名字.globals`、`wrreg gb`、`call 名字.init`，全域變數的初始值（例如 `(define h (lambda ...))`）在 `init` 裡就會配置，所以 `HP`、`HL` 要在 `init` 之前設好。起始程式不設 `HP`、`HL`，所以由 `bootstrap.asm` 先設（3d）。
+- OS 的 heap 滿了不會有人收：開機後 OS 不該再配置，用到 1 KB 以上就是 bug，會在開機時 HEAP_FULL。
+
+沒選的做法：
+
+- **`0x14000`–`0x17FFF`（16 KB），和 lispc 的測試、IDE 一樣**：模擬器上不用另外記；但位址超過 16 位元，要先存成 `.word` 再讀，task 的 stack 從 `0x10000` 長到 16 KB 就會撞上。
+- **主記憶體最後 1 KB**：不佔程式碼區，離 task 的 stack 最遠；但位址超過 16 位元，主記憶體實際多大也要等 fitter report。
+
+### 3c. task 另外一段 heap
+
+2026-12-21 組員 1 定：OS 開機設好自己的 heap、掛好 handler 之後，交給 task 前把 `HP`、`HL` 換成 task 自己的一段。位址和大小還沒定（3e）。
+
+為什麼：
+
+- OS 的 closure 和 task 的物件分開，task 配置記憶體不會用掉 OS 的 1 KB，到 X1 加 GC 時也不用分辨哪些是 OS 的。
+- 和 X1「每個 task 有自己的 heap」（[spec.md](spec.md)：切換 task 要換 `HP`、`HL`）一樣，v1 就照這個樣子做。
+
+代價：現在就要再定一段位址。彩虹貓不用 heap，v1 這一段其實用不到；不用 heap 的 task 可以給一段空的（`HP` = `HL`），配置時一樣 HEAP_FULL。
+
+沒選的做法：
+
+- **交給 task 前設回 0（第 3a 題原本的做法）**：task 照舊沒有 heap，一配置就 HEAP_FULL；但 task 要用 `cons`、`lambda` 時還是要改。
+- **task 共用 OS 的 heap**：不用多定位址；但 OS 的 closure 和 task 的物件混在一起，1 KB 也不夠 task 用。
+
+### 3d. `bootstrap.asm` 在 OS 的程式之前設好 `HP`、`HL`
+
+2026-12-21 組員 1 定：組譯順序是 `handlers.asm`、`bootstrap.asm`、OS 的程式（`os.asm`），再接其他程式。reset 跳到 `lisp.start`，也就是 handlers.asm 的結尾，正好落在 `bootstrap.asm` 的第一條。`bootstrap.asm` 設好 OS 的 `HP`、`HL`（3b），不用 `jmp`，直接往下接到 OS 的起始程式（`pushraw 名字.globals`、`wrreg gb`、`call 名字.init`）。
+
+為什麼：lispc 的起始程式不設 `HP`、`HL`，但 OS 的全域變數初始值在 `init` 裡就可能配置記憶體，所以一定要有東西在它之前執行。放一個組合語言檔不用改 lispc 的起始程式，也不用改 handlers.asm（沒有 OS 的 Lisp 程式不需要設 `HP`、`HL`）。
+
+代價：
+
+- 組譯順序多一個要記的檔案，順序錯了不會報錯：`bootstrap.asm` 排到 OS 的程式後面，`lisp.start` 就落在 OS 的起始程式上，`HP`、`HL` 沒設，第一次配置才 HEAP_FULL。
+- `bootstrap.asm` 結尾不能有別的東西，要剛好接到下一個檔案。
+- IDE 的 Lisp build 現在固定是 handlers.asm、Lisp 的輸出、其他組合語言檔，`bootstrap.asm` 排不到 Lisp 的輸出前面。在 IDE 裡跑 OS 時要改 IDE 的順序。
+
+沒選的做法：
+
+- **改 lispc 的起始程式，在 `init` 之前設 `HP`、`HL`**：不用多一個檔案；但 heap 的位址要讓 compiler 知道，沒有 OS 的程式也會被設。
+- **寫進 handlers.asm**：只有一個檔案；但沒有 OS 的 Lisp 程式（測試、IDE）也會用到 OS 的 heap 位址。
+
+### 3g. 「開始第一個 task」用編號 −1，只在開機時有效
+
+2026-12-21 組員 1 定：第 3 題開機時用的 `trap user` 編號是 −1。負數保留給 OS 內部用，程式用的編號從 0 開始（8b 的表）。它不帶參數，也不會回來。OS 用一個全域變數記「第一個 task 已經開始了」；開始之後再收到 −1，就當成不認得的編號，照 8c 走出錯的路（七段顯示 `80` 加上位址）。
+
+- 系統呼叫的 handler 要讀這個 OS 的全域變數，照 9b 要先把 `GB` 換成 OS 的。開機時 `GB` 本來就是 OS 的，但之後彩虹貓呼叫系統呼叫時是彩虹貓的。
+- 到 X1，其他 task 的狀態在開機時先寫好，之後由 vblank 切過去，「開始」只發生一次，所以不用參數。
+
+為什麼：程式呼叫 −1 時不會把 task 0 從頭再開一次，錯了馬上看得出來。
+
+代價：系統呼叫的 handler 多一個全域變數和一次 `GB` 的切換。
+
+沒選的做法：
+
+- **不擋**：最簡單；但程式呼叫 −1 就會把 task 0 從頭再開一次，很難查。
+- **檢查 `EPC`**：OS 開機時用一段專用的 `trap user`，handler 看 `EPC` 是不是那個位置。不用全域變數；但 handler 要寫死一個 label 的位址。
+
+### 3h. OS 的檔案放在 `os/`
+
+2026-12-21 組員 1 定：`bootstrap.asm`、OS 的程式（第 3d 題的 `os.asm`）、8f 的小函式放在 repo 的 `os/`。handlers.asm 留在 `tools/lispc/rt/`，因為沒有 OS 的 Lisp 程式（lispc 的測試、IDE）也要用；8g 的包裝放 `tools/lispc/rt/syscall.asm`（8h）。
+
 ### 4. 出錯之後 `halt`
+
+> **12/21**：第 7 題改用 handlers.asm 之後，出錯的路改成 `rt.trap.halt`，見第 4a–4c 題。停機的做法（`halt`）不變。
 
 彩虹貓觸發 vblank 以外的 trap（包括 UNIMPL）時，OS 換到自己的 stack（第 1 題），在七段顯示 `CAUSE`，然後執行 `halt`。CPU 停下來，「已停機」那顆 LED 亮（[interfaces.md](interfaces.md) 的 I4），七段停在 `CAUSE`。
 
@@ -153,22 +276,95 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 沒選的做法：一直空轉。「已停機」的燈只代表巢狀錯誤，從 LED 就分得出來，X1 也比較好改成只結束那個 task；但模擬器不會自己停，只會跑到 `--max-steps` 的上限、以非 0 的狀態碼結束，出錯的測試要另外處理。
 
-### 7. 進入點表
+### 4a. 出錯的路是 `rt.trap.halt`
 
-`TVEC` 固定是 0，進入點在 `4 × cause`，一格一條指令。assembler 把 `.org` 之間的洞填成 `halt`（[assembler.md](assembler.md) 的進入點表那一段），`trap` 也只收 cause 的名字，所以用 assembler 寫的程式只會跳到下面這幾格：
+2026-12-21 組員 1 定：`rt.trap.halt` 用組合語言把 `CAUSE` 和 `EPC` 寫進七段（4b），再 `halt`。OS v1 不替第 1–9 格掛出錯的 handler：沒掛 handler 的 trap、handler 回傳 abort，都會走到這裡。
+
+為什麼：
+
+- 一個地方就蓋到兩種情況：開機時（`bootstrap.asm`、OS 的 `init`，handler 還沒掛上）出錯，和開機後沒掛 handler 的 trap。掛一個出錯的 Lisp handler 去顯示，蓋不到開機時的情況。
+- handler 回傳 abort 之後還是會走到 `rt.trap.halt`。如果 handler 和 `rt.trap.halt` 都寫七段，後寫的會蓋掉先寫的。只在一個地方寫就不會。
+- OS v1 要掛的 handler 只剩 vblank（第 16 格）和系統呼叫（第 128 格），7b 跟著變小。
+
+代價：
+
+- `rt.trap.halt` 在 handlers.asm 裡，沒有 OS 的 Lisp 程式（lispc 的測試、IDE）停機時也會寫七段。七段是 I/O 暫存器，寫了沒有壞處；IDE 的七段面板看得到。
+- 寫七段的程式在 trap 裡：只能用組合語言或第 9 題那部分 Lisp，不能用 `fxdiv`、`fxmod`（`[opt]`）。
+
+沒選的做法：OS 替第 1–9 格掛一個出錯的 Lisp handler，在 handler 裡顯示。可以用 Lisp 寫，也能交給組員 4 的七段程式；但蓋不到開機時出錯，`rt.trap.halt` 還是要另外處理。
+
+### 4b. 七段 6 位全用：cause 加 `EPC`，十六進位
+
+2026-12-21 組員 1 定：停機時 6 位七段都給 OS。cause 用 2 位十六進位，`EPC` 的低 16 位元用 4 位十六進位。Claude 的提案是左邊 2 位（`HEX5`、`HEX4`）放 cause、右邊 4 位（`HEX3`–`HEX0`）放 `EPC`，要負責人確認。例如 DIV_ZERO 在 `0x1234` 顯示 `03 1234`，`trap user` 顯示 `80`。
+
+- 硬體 fault 的 `EPC` 是出錯的那條指令；`trap user` 和中斷的 `EPC` 是下一條（規格檔「Trap 總則」）。
+- 程式碼只放在 `0x0400`–`0xF3FF`（第 2c 題），所以 `EPC` 的低 16 位元就是完整的位址。
+- 每一位要查一張 16 格的段碼表（`HEX` 暫存器是每一段的亮滅，0 是亮，[interfaces.md](interfaces.md)），`b`、`d` 用小寫才分得出 `8`、`0`。
+
+為什麼：
+
+- 十六進位只要移位、遮罩和查表，不用除法。`fxdiv`、`fxmod` 是 `[opt]` 指令，在 trap 裡用就停機。
+- 上板時直接看到出錯的位址，對照組譯出來的位址就知道是哪一條指令，不用接模擬器。
+
+代價：
+
+- 要會看十六進位：`trap user` 顯示 `80`，不是 `128`。
+- 停機時 6 位七段全歸 OS。平常七段怎麼分（第 6 題）不受影響，因為停機後彩虹貓不會再寫七段。
+
+沒選的做法：
+
+- **十六進位只顯示 cause（2 位）**：程式最短；但上板時看不到出錯的位址。
+- **十進位 3 位**：直接看得懂；但沒有除法，要用減法迴圈，程式比較長；spec 把「七段的二進位轉十進位」列為組員 4 的 I/O 程式，還要想停機的路要不要呼叫它（第 5 題）。
+
+### 4c. handler 自己出錯：接受，不加 LED
+
+2026-12-21 組員 1 定：Lisp handler 在 trap 裡出錯是巢狀錯誤，CPU 硬體直接停機（`CAUSE` 是第二次出錯的值，`EPC` 是第一次的），軟體沒有機會寫七段。接受這個情況：「已停機」的燈（[interfaces.md](interfaces.md) 的 Q13）亮，七段停在舊的值，就知道是死在 handler 裡；七段是正確的 cause 和 `EPC`，就是走了 `rt.trap.halt`。
+
+為什麼：
+
+- 這種錯靠預防：handler 只能用第 9 題那部分 Lisp，在模擬器上用 `emu --min` 測。模擬器碰到巢狀錯誤會印出 `CAUSE`、`EPC`，狀態碼 1，除錯不靠七段。
+- 第 4 題原本就寫了這個代價（「已停機」的燈分不出兩種情況，要看七段）。
+
+代價：上板時如果剛好在 handler 裡出錯，七段的舊值可能看起來像正常的顯示，要記得先看七段是不是 cause 加位址的樣子。
+
+沒選的做法：
+
+- **用一顆 LED 標「正在 handler 裡」**：`rt.dispatch` 進來時點亮、`iret` 前熄掉，停機時亮著就是死在 handler 裡。每次 trap 多兩次寫入；`LEDR` 只能寫，OS 要自己留一份副本，用哪一顆也要等第 6 題。上板真的需要時再加。
+- **`rt.dispatch` 一進來就把 cause 寫進七段**：vblank 每秒 60 次，會一直蓋掉平常的顯示。
+
+### 7. 進入點表用 `handlers.asm`
+
+2026-12-21 組員 1 改：OS v1 不自己寫進入點表，改用 `tools/lispc/rt/handlers.asm`。這個檔案也是沒有 OS 的 Lisp 程式（lispc 的測試、IDE）用的進入點表，一律放在組譯輸入的第一個，從位址 0 開始。內容見它開頭的說明，這裡只寫和 OS 有關的部分：
 
 | 格 | cause | 位址 | 放什麼 |
 | --- | --- | --- | --- |
-| 0 | reset | `0x000` | `jmp` 到開機程式 |
-| 1–9 | `type_error` 到 `unimpl` | `0x004`–`0x024` | 都 `jmp` 到同一條出錯的路（第 4 題）。出錯的路讀 `CAUSE` 暫存器來顯示，不用每一格各寫一段 |
-| 16 | `vblank` | `0x040` | `jmp` 到 vblank handler |
-| 128 | `user` | `0x200` | `jmp` 到系統呼叫的入口（第 8 題） |
+| 0 | reset | `0x000` | `jmp lisp.start`：`lisp.start` 是 handlers.asm 的結尾，也就是組譯時接在它後面的第一個檔案的開頭 |
+| 1–128 | 全部，包括保留的格子 | `0x004`–`0x200` | 都 `jmp rt.dispatch` |
 
-其他格子留 assembler 填的 `halt`，只有手寫 `.word` 的指令才跳得到。程式碼照 [spec.md](spec.md) 的記憶體配置從 `0x400` 開始；第 128 格以後的洞其實跳不到，可以從 `0x204` 開始放，但程式碼區還很空，不為了省這 500 bytes 改 spec。
+`rt.dispatch` 讀 `CAUSE`，到 `rt.handlers`（129 格，一開始全是 NIL）查那個 cause 有沒有掛 handler：
 
-為什麼第 1–9 格一定要填：空著的話，出錯時 CPU 直接停在那一格的 `halt`。`CAUSE` 暫存器的值是對的，但七段沒有顯示，N5 的驗收條件「故意觸發一個錯誤，七段顯示對的 `CAUSE`」過不了。
+- 沒有掛：停在 `rt.trap.halt`，stack 頂端是 cause、下面是 epc（都是 FIXNUM）。
+- 有掛：用 `callc` 呼叫 `(handler cause epc)`，handler 是 closure。回傳 0 是 resume（`iret` 回到 `EPC`）；回傳 1 是 skip，只對硬體 fault（cause < 16）把 `EPC` 加 4，對 `trap user` 和中斷跟 0 一樣；其他值（包括不是 FIXNUM 的）是 abort，和沒有掛一樣停在 `rt.trap.halt`。
+- handler 用 `rt.set_trap_handler`（Lisp 的 `set-trap-handler`）掛上去，回傳原本掛著的那一個。
+- handler 執行時 `in_trap` = 1，裡面再出錯就是巢狀錯誤，CPU 直接停機。
+
+所以 OS v1 的三條路（出錯、vblank、系統呼叫）是：出錯走 `rt.trap.halt`，第 1–9 格不掛 handler（第 4a 題）；第 16 格掛 vblank handler，第 128 格掛系統呼叫的入口。這兩個在什麼時候掛，還沒定（7b）。
+
+為什麼：Lisp 程式不管有沒有 OS 都用同一份進入點表和同一套掛 handler 的方法，lispc、測試和 IDE 只有一種版面。
+
+12/16 原本的做法（沒選了）：OS 自己寫進入點表，第 0 格 `jmp` 到開機程式，第 1–9 格 `jmp` 到同一條出錯的路（出錯的路讀 `CAUSE` 來顯示），第 16 格到 vblank handler，第 128 格到系統呼叫的入口，其他格子留 assembler 填的 `halt`；程式碼照 spec 的記憶體配置從 `0x400` 開始。第 1–9 格一定要填的理由仍然成立：空著的話出錯時 CPU 直接停在那一格，七段沒有顯示 `CAUSE`，N5 的驗收條件過不了。改用 handlers.asm 之後，這件事由 `rt.trap.halt` 負責（第 4a 題）。
+
+受影響、還沒定的地方：
+
+- **程式碼的起點**：handlers.asm 的 `rt.dispatch` 緊接在第 128 格後面，從 `0x204` 開始，不是 [spec.md](spec.md) 和 [interfaces.md](interfaces.md) 記憶體配置寫的 `0x400`。要嘛 handlers.asm 改成從 `0x400` 開始放程式碼，要嘛改 spec；改 spec 要全組同意。
+- **第 1 題（OS 自己一段 stack）**：`rt.dispatch` 在被中斷的程式的 stack 上 `callc` handler，不會換 stack。12/21 第 9a 題定了要換到 OS 的 stack，`rt.dispatch` 要跟著改。
+- **第 3 題（開機）**：reset 跳到 `lisp.start`，也就是接在 handlers.asm 後面的那個檔案。OS 的開機程式要排在那裡，或改成別的接法。12/21 第 3 題、第 3d 題定了：那裡放 `bootstrap.asm`，開機經過一次 `trap user` 交給彩虹貓。
+- **第 4 題（出錯之後）**：`rt.trap.halt` 現在只有 `halt`，七段沒有顯示 `CAUSE`（檔案裡留了註解說之後加在那裡）。12/21 第 4a–4c 題定了：`rt.trap.halt` 顯示 cause 和 `EPC`。
+- **第 8 題（系統呼叫）**：`trap user` 會到第 128 格掛的 handler，handler 只拿到 `(cause epc)`，編號和參數還在呼叫者的 stack 上，在 `rt.dispatch` 推的值下面（8a）。12/21 第 8e–8g 題定了怎麼讀。
 
 ### 8. `trap user` 是系統呼叫的入口
+
+> **12/21**：第 7 題改用 handlers.asm 之後，系統呼叫的入口是第 128 格掛的 handler。8a 的規則照舊（編號在存下的 `SP` − 4，參數往下），Lisp 的 handler 怎麼讀寫見第 8e–8g 題。
 
 第 128 格 `jmp` 到一段系統呼叫的程式，不當成錯誤。`trap user` 會設 `CAUSE` = 128、`EPC` = 下一條指令，所以處理完用 `iret` 就回到 `trap` 後面那一條。和其他進入點一樣，進來後先換到 OS 的 stack（第 1 題）。
 
@@ -194,11 +390,95 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 沒選的做法：OS 在前 64 KB 留固定的變數（編號、參數、回傳值），呼叫的一方用 `store_abs` 寫、`load_abs` 讀。兩邊都最簡單，但到 X1 會出錯：task A 寫完參數、還沒 `trap` 就被 vblank 切到 task B，B 也寫同一組變數，A 回來 `trap` 時拿到的是 B 的參數。要避免就得讓呼叫的一方自己關中斷，每支程式都能動 IE。
 
+### 8e. 存下的 `SP` 放在固定的變數
+
+2026-12-21 組員 1 定：`rt.dispatch` 換到 OS 的 stack 之前（9a），把被中斷的 task 的 `SP` 存進前 64 KB 的一個固定變數（第 2 題，用 `store_abs`）。Lisp 的 handler 透過 8f 的小函式讀它、改它。resume 的出口從這個變數讀回 `SP` 再 `iret`，所以 handler 改了它就會生效，例如系統呼叫拿掉參數、放上回傳值之後把它往回調。
+
+- 換 stack 的 `wrreg sp` 會把 TOS cache 寫回記憶體，所以 handler 讀得到呼叫者 stack 上最上面的值：編號在「存下的 `SP` − 4」，參數往下是 − 8、− 12……（8a）。
+- 位址在 `0x10000` 以下，換成 FIXNUM 不會溢位，Lisp 拿到的是一般的整數。
+
+為什麼：handler 的介面維持 `(cause epc)`，不用存下的 `SP` 的 handler 什麼都不用做；`rt.dispatch` 本來就要存 `SP`（9a），只是把位置定下來。
+
+代價：變數的位址要定（9c）；所有 handler 共用一格，靠 `in_trap` = 1 時不會再有 trap 進來，才不會被蓋掉。
+
+沒選的做法：`rt.dispatch` 把存下的 `SP` 當第三個參數傳給 handler，變成 `(handler cause epc sp)`。每個 handler 直接拿得到；但所有 handler 的介面和 `rt_handlers.rs` 的測試都要改，handler 要改 `SP` 時還是要一個寫回去的方法。
+
+### 8f. 讀寫 tagged 的值：通用的組合語言小函式
+
+2026-12-21 組員 1 定：Lisp 的 `mem-ref`、`mem-set!` 處理的是 raw 數字（`load_32` 後 `rawfix`、寫之前 `fixraw`，[codegen.md](lispc/codegen.md)「直接讀寫記憶體」），讀到 FIXNUM 7 會變成 56，`#nil`、closure 的 pointer 會變成沒有意義的數字，高位元有值時還會 OVERFLOW（在 trap 裡就停機）。所以另外用組合語言寫幾個小函式，用 `extern` 呼叫，介面是通用的：
+
+| 做什麼 | 說明 |
+| --- | --- |
+| 讀存下的 `SP` | 回傳 FIXNUM 的位址 |
+| 改存下的 `SP` | 參數是 FIXNUM 的位址 |
+| 讀某個位址上的 tagged 字 | `load_32`，不做 `rawfix`，值原封不動交給 Lisp |
+| 寫某個位址上的 tagged 字 | `store_32`，不做 `fixraw` |
+
+名字和檔案見第 8h 題。
+
+為什麼通用：系統呼叫讀參數、寫回傳值用得到，之後 UNIMPL 的 handler 讀被中斷的 stack 上的運算元、寫回結果也用得到，不用各寫一套。
+
+代價：
+
+- 每讀寫一次多一次 `call` 和 `ret`。
+- 讀寫哪個位址由 handler 自己算，算錯不會有人擋：位址沒對齊會觸發 ALIGNMENT，在 trap 裡就停機。
+- 讀出來的值如果是 pointer，在 trap 裡不會碰到 GC，沒問題；但不能存到 handler 以外的地方再拿出來用，到 X1 有 GC 時那個物件可能已經搬走。
+
+沒選的做法：
+
+- **只給系統呼叫用的介面**（「讀第 i 個參數」「拿掉 k 格、放上回傳值」）：handler 寫起來比較短；但 UNIMPL 要另外一套。
+- **lispc 加內建運算**：比較快，不用 `call`；但要改 compiler，可以等真的嫌慢再做。
+
+### 8g. 呼叫的一方用通用的包裝
+
+2026-12-21 組員 1 定：Lisp 沒有 `trap` 的寫法，所以系統呼叫用組合語言的包裝，用 `extern` 宣告。包裝是通用的：編號當第一個參數，例如 `(syscall n a b)`。包裝用 `ldarg` 把參數照 8a 的順序推上去、最後推編號、`trap user`，回來後 `ret` 剩下的回傳值。`extern` 的參數個數是固定的，所以照參數個數分幾個（0 個、1 個、2 個……），名字和要做到幾個參數見第 8h 題。
+
+為什麼：加新的系統呼叫不用多寫組合語言，只要在 OS 的 handler 裡認得新的編號。
+
+代價：
+
+- 呼叫的一方要自己記編號，寫錯編號要到執行時才走出錯的路（8c）。可以在 Lisp 裡另外包一層有名字的函式，例如 `(define (yield) (syscall0 0))`。
+- `ret` 一定要有一個回傳值，所以每個系統呼叫都要剛好留一個值。8b 的 `yield` 寫的是「沒有回傳值」，要改成留一個值（例如 `#nil`），還沒定（8h）。
+
+沒選的做法：每個系統呼叫各寫一個包裝（`(yield)` 這種）。呼叫的一方不用記編號；但每加一個系統呼叫就要多寫一段組合語言。
+
+### 8h. 包裝、小函式的名字和檔案；每個系統呼叫都留一個回傳值
+
+2026-12-21 組員 1 定：
+
+| 什麼 | Lisp 的名字 | 檔案 | label |
+| --- | --- | --- | --- |
+| 8g 的包裝，0–3 個參數 | `syscall0`、`syscall1`、`syscall2`、`syscall3` | `tools/lispc/rt/syscall.asm` | `rt.syscall0`–`rt.syscall3` |
+| 8f：讀、改存下的 `SP` | `saved-sp`、`set-saved-sp!` | `os/` | 前綴跟著 OS 的程式名，例如 `os.saved_sp`；不和 lispc 產生的 `os.fnN` 這類撞名 |
+| 8f：讀、寫 tagged 字 | `peek`、`poke!` | `os/` | 同上 |
+
+- 包裝的編號是第一個參數：`(syscall2 n a b)`。
+- 每個系統呼叫都剛好留一個回傳值：OS 拿掉「編號加參數」那幾格，再放上一個值，沒有東西要回傳時放 `#nil`。存下的 `SP` 最後是原本的值 − 4 ×（1 + 參數個數）+ 4。`yield` 跟著改成回傳 `#nil`（8b）。
+- 系統呼叫的 handler 拿到編號後要先用 `fixnum?` 確認是 FIXNUM 再比較（8d）；不然程式傳了別的值進來，比較時 TYPE_ERROR，在 trap 裡就停機。要傳 closure 的系統呼叫（例如第 10 題的掛 handler）同樣先用 `procedure?` 檢查。
+
+為什麼：
+
+- 包裝每個程式都會用，包括積木程式。放在 `rt/` 並寫 `;!` 那一行，IDE 不用改就會在程式呼叫時自動加進組譯，積木的 Runtime 分類也會列出來（[rt/README.md](../tools/lispc/rt/README.md)）。
+- 8f 的小函式只有 OS 的 handler 用，放在 `os/`，一般程式看不到。
+- 做到 3 個參數：現在用得到的是 `yield` 0 個、3g 0 個、第 10 題的掛 handler 至少 2 個；多留一個，不夠再加。
+- 每個系統呼叫都留一個值：只有一條規則，包裝和 OS 都不用分「有沒有回傳值」。包裝最後要 `ret`，本來就要一個值。
+
+代價：
+
+- `rt/` 裡多一個 OS 的檔案。
+- 沒有東西要回傳的系統呼叫也要寫一格 `#nil`。
+
+沒選的做法：
+
+- **全部放 `os/`**：OS 的東西都在一起；但 IDE 要改，才知道去那裡找、自動加進組譯。
+- **包裝分兩種，沒有回傳值的那種在 `trap user` 之後自己 `pushnil`**：OS 少寫一格；但包裝多一倍，呼叫的一方要記得用哪一種。
+
 ### 8b. v1 只有 `yield`
 
 | 編號 | 名字 | stack | v1 做什麼 | X1 做什麼 |
 | --- | --- | --- | --- | --- |
-| 0 | `yield` | `... 0 -- ...`，沒有回傳值 | 拿掉編號，直接回去 | 切換到下一個 task |
+| 0 | `yield` | `... 0 -- ... #nil`（12/21 改，原本沒有回傳值，見 8h） | 拿掉編號、放上 `#nil`，回去 | 切換到下一個 task |
+| −1 | 開始第一個 task | `... -1 --`，不會回來 | OS 內部用，程式不能用；只在開機時有效（3g） | 同左 |
 
 彩虹貓在「等畫面交換」的空轉迴圈裡呼叫 `yield`。到 X1，OS 讓它真的切換 task，彩虹貓的程式不用改。[interfaces.md](interfaces.md) 的 P6 寫的「X1 多工時 OS 可以加一個讓出 CPU 的呼叫」就是它。
 
@@ -210,7 +490,7 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 ### 8c. 不認得的編號當成錯誤
 
-編號不在 8b 的表裡時，走出錯的路（第 4 題）：七段顯示 `CAUSE`，然後 `halt`。只有 `trap user` 會產生 128，所以七段上看到 128 就是系統呼叫用錯了。
+編號不在 8b 的表裡時，走出錯的路（第 4 題）：七段顯示 `CAUSE`，然後 `halt`。只有 `trap user` 會產生 128，所以七段上看到 128 就是系統呼叫用錯了。（12/21：出錯的路改成系統呼叫的 handler 回傳 abort、走到 `rt.trap.halt`，七段照第 4b 題是十六進位，看到的是 `80` 加上 `trap` 下一條的位址。）
 
 為什麼：和其他錯誤一樣處理，不用多寫程式，錯了馬上看得出來。回傳錯誤值行不通：參數放在 stack 上（8a），OS 不知道一個不認得的編號帶了幾個參數，只能拿掉編號，參數會留在呼叫者的 stack 上。
 
@@ -235,12 +515,88 @@ v1 不受影響：只有 `yield`，編號 0，`pushi 0` 和 `pushraw 0` 都是 `
 - **raw value（`pushraw`）**：OS 直接拿來用，不用轉換也不用檢查；但 Lisp 呼叫時 compiler 要特別產生 `pushraw`，stack 上的 raw value 也受上面那條 GC 規則限制。
 - **延到 X1 再定**：v1 不受影響，但之後要再討論一次。
 
+### 9. trap 裡的程式可以用 Lisp 寫
+
+2026-12-21 組員 1 定（[spec.md](spec.md)「程式用什麼語言寫」同日改，提案）：OS 的 handler（出錯、vblank、系統呼叫）、UNIMPL 的模擬、GC、排程器可以用 Lisp 寫，用 `set-trap-handler` 掛進 `rt.handlers`。只有下面這幾小段用組合語言：trap 的進出（`rt.dispatch`）、換到 OS 的 stack（9a）、切換 task（載入另一個 task 的狀態再 `iret`，由 Lisp 呼叫、不會回來的組合語言函式）。
+
+在 trap 裡任何 trap 都會讓 CPU 停機，所以 handler 和它呼叫到的函式只能用一部分 Lisp：
+
+- 不配置記憶體：不能用 `cons`、會抓變數的 `lambda`、被抓又被 `set!` 的變數（會放進盒子）、用到外面變數的 named let。
+- 不用 `[opt]` 指令：用 `min-profile` 編（tail call 變成 `call` 加 `ret`），不能用 `*`、`/`、`mod`，要自己寫成移位和加法。
+- 不能出現型別錯誤或 overflow。
+
+為什麼：想在模擬器上寫、測 OS，也能用 IDE 的積木，少掉手寫組合語言的麻煩。違反上面的限制時模擬器會 double fault（狀態碼 1），用 `emu --min` 跑和 min 版 CPU 一樣。
+
+代價：
+
+- compiler 不檢查這些限制，只抓得到測試有跑到的路徑。要讓 lispc 檢查要改 compiler，要不要做之後再定。
+- 比手寫的組合語言慢，每次 trap 多一次查表和 `callc`。
+- handler 是 closure：掛之前要先做出來。頂層函式當值或 `lambda` 都會 `makeclosure`，要配置記憶體，配在 OS 開機時設好的 heap（3b）。
+- 第 2b 題的 OS stack 1 KB 是照組合語言估的，Lisp 的 handler 每層 frame 比較大，要在模擬器上重新量。
+
+沒選的做法：照 12/9 的提案一律用組合語言。限制最少、最快，但 OS 只能手寫組合語言，也不能用積木。
+
+### 9a. Lisp 的 handler 在 OS 的 stack 上執行
+
+`rt.dispatch` 進來後，還沒推任何東西之前，先存下被中斷的 task 的 `SP`，換到 OS 的 stack（第 2c 題的 `0xF800`），再推 epc、cause、`callc` handler。handler 回來後換回存下的 `SP` 再 `iret`，和第 1 題的出口是同一個做法；開機和切換 task 走另一個組合語言函式（第 3 題）。要切換 task 時，Lisp 決定下一個 task，再呼叫不會回來的組合語言函式，把存下的狀態換成另一個 task 的再 `iret`；handler 留在 OS stack 上的 frame 不用收，下次進來會從頭蓋掉。
+
+為什麼：
+
+- 和第 1 題一樣：task 的 stack 不用替 handler 留空間，`SP` 壞掉時 handler 也不會跟著寫錯地方。
+- 切換 task 不用管 Lisp 的 frame：它們都在 OS 的 stack 上，被中斷的 task 的 stack 停在 trap 進來那一刻。
+- `in_trap` = 1 時中斷不會再進來，所以全部 handler 共用一段 OS 的 stack 就夠，不會疊兩層。
+
+代價：
+
+- `rt.dispatch` 每次多幾條指令（`rdreg sp`、存起來、`wrreg sp`，回去時反過來），而且要改 handlers.asm。
+- 切換 task 除了 `SP`，還要 `FP`、`ENV`、`GB`、`HP`、`HL`、`EPC`。哪些由 `rt.dispatch` 一進來就存、存在哪裡，還沒定（9c）。
+- 沒有 OS 的 Lisp 程式（lispc 的測試、IDE）也會換到 `0xF800` 那段 stack，程式要避開它。
+
+沒選的做法：handler 疊在被中斷的 task 的 stack 上（現在的 `rt.dispatch`）。指令最少，但每個 task 的 stack 都要替 handler 留空間，切換 task 時 Lisp 的 frame 混在 task 的 stack 上。
+
+### 9b. handler 自己處理 `GB`
+
+trap 進來時 `GB` 還是被中斷的 task 的。`rt.dispatch` 不動 `GB`；handler 要讀寫 OS 的全域變數時，自己先把 `GB` 換成 OS 的全域區，回去（或切換 task）之前換回來。Lisp 沒有寫 `GB` 的寫法，要透過一個用 `extern` 呼叫的組合語言小函式（`wrreg gb`）。
+
+為什麼：
+
+- 不用全域變數的 handler 什麼都不用做，不多花指令。
+- `rt.dispatch` 不用知道 OS 的全域區在哪裡。沒有 OS 的 Lisp 程式裡，handler 和程式本來就共用一份全域區，`rt.dispatch` 換 `GB` 反而會錯。
+
+代價：
+
+- 忘了換不會 trap：`ldglobal`、`stglobal` 會默默讀寫到被中斷的 task 的全域區，很難查。
+- 每個用到全域變數的 handler 都要寫同一段。舊的 `GB` 是 raw value，存在 local 裡要記得 raw value 的規則；trap 裡不配置記憶體，不會碰到 GC。
+
+沒選的做法：`rt.dispatch` 一進來就換成 OS 的 `GB`，回去前換回來。不會忘，但每次 trap 都多花指令，`rt.dispatch` 要有一個「OS 的全域區在哪裡」的變數，沒有 OS 的程式也要設它。
+
+### 10. 一般程式用 OS 提供的方法掛 handler
+
+2026-12-21 組員 1 定：OS 以外的程式不呼叫 handlers.asm 的 `rt.set_trap_handler`。它直接寫全機只有一份的 `rt.handlers`，會蓋掉 OS 的 handler（第 9 題）。程式要掛 handler 時，用 OS 提供的方法。
+
+為什麼：`rt.handlers` 是 OS 的，OS 才知道哪些 cause 自己要用、到 X1 時 handler 屬於哪個 task。
+
+代價：OS 要多提供一個介面，下面幾件事還沒定（10a）：
+
+- OS 提供的是什麼：一個系統呼叫（`trap user` 加編號，第 8 題），程式用第 8g 題的包裝呼叫。
+- 程式掛的 handler 在哪裡執行：在 trap 裡（受第 9 題「只能用一部分 Lisp」限制，寫錯會停掉整台機器），還是交回程式在一般模式執行。
+- 哪些 cause 給程式掛；到 X1，每個 task 的 handler 存在哪裡。
+- Lisp 的名字：handlers.asm 的 `;!` 那一行把 Lisp 的名字定成 `set-trap-handler`。OS 提供的要另外取名字，或讓程式看不到 handlers.asm 的那一個。IDE 現在把 `set-trap-handler` 列在積木的 Runtime 分類，每個積木程式都看得到。
+
+沒選的做法：程式直接呼叫 handlers.asm 的 `set-trap-handler`。不用多寫；但會蓋掉 OS 的 handler，X1 時 4 個 task 也會互相蓋掉。
+
 ## 還沒定的事
 
 - [ ] 5. OS 核心怎麼呼叫組員 4 的 I/O 程式、I/O 程式能用哪些暫存器（和組員 4 一起定，見 [interfaces.md](interfaces.md) 的「還沒定的事」第 9 項）。I/O 程式用 OS 的 stack（第 1 題）
 - [ ] 6. 七段和 LED 哪些給 OS、哪些給彩虹貓（全組定，見 [interfaces.md](interfaces.md) 的「還沒定的事」第 10 項）
 - [ ] 告訴組員 2：彩虹貓等交換時要呼叫 `yield`（第 8b 題）
+- [ ] 7a. 程式碼從 `0x204` 還是 `0x400` 開始：handlers.asm 現在從 `0x204` 開始，spec 寫 `0x400`。改 spec 要全組同意（第 7 題）
+- [ ] 7b. OS 的 handler（vblank、系統呼叫；出錯不掛，見第 4a 題）什麼時候掛進 `rt.handlers`（第 7 題）。handler 的 closure 配在 OS 的 heap（3b）
+- [ ] 3e. task 的 heap 放在哪裡、多大（第 3c 題）
+- [ ] 9c. 8e 存 `SP` 的變數放在哪個位址；`rt.dispatch` 一進來還要存哪些暫存器，切換 task 的組合語言函式長什麼樣子（第 9、9a 題）
+- [ ] 9d. Lisp 的 handler 寫好後，在模擬器上重新量 OS stack 要多大（第 2b、9 題）
+- [ ] 10a. OS 給程式掛 handler 的介面：系統呼叫的編號和參數、handler 在 trap 裡還是交回程式執行、哪些 cause 給程式掛、Lisp 的名字和 IDE 積木列哪一個（第 10 題）
 
 ---
 
-本檔由 Claude 依 2026-12-16 與 Brian Duan 的討論整理。第 1–4、2a–2c、7、8、8a–8d 題的選擇是 Brian 做的（2a–2c 的做法、建議和 100–200 bytes 的估計是 Claude 提的，Brian 選了留空隙、1 KB 和 `0xF800`–`0xFBFF`）（3a 的 `HP`、`HL`、`ENV` 是 Claude 提的，Brian 沒有反對）；第 3 題的主流 OS 做法是 Claude 依一般知識整理的說明，沒有另外查證原始碼；第 2 題原本最後一段的提醒（stack 貼著 `0xFF00` 放會寫進 I/O 暫存器，現在寫在第 2a 題）、「換 stack 之前還是會在舊的 stack 上寫一點東西」這個代價是 Claude 整理時補的，要負責人確認。
+本檔由 Claude 依 2026-12-16 與 Brian Duan 的討論整理。第 1–4、2a–2c、7、8、8a–8d 題的選擇是 Brian 做的（2a–2c 的做法、建議和 100–200 bytes 的估計是 Claude 提的，Brian 選了留空隙、1 KB 和 `0xF800`–`0xFBFF`）（3a 的 `HP`、`HL`、`ENV` 是 Claude 提的，Brian 沒有反對）；第 3 題的主流 OS 做法是 Claude 依一般知識整理的說明，沒有另外查證原始碼；第 2 題原本最後一段的提醒（stack 貼著 `0xFF00` 放會寫進 I/O 暫存器，現在寫在第 2a 題）、「換 stack 之前還是會在舊的 stack 上寫一點東西」這個代價是 Claude 整理時補的，要負責人確認。第 7 題 2026-12-21 依 Brian 的決定（OS 改用 `tools/lispc/rt/handlers.asm`）由 Claude 改寫，handlers.asm 的行為照檔案開頭的說明和 `tools/lispc/tests/rt_handlers.rs` 寫；第 1、2c、3、4、8 題受影響的地方和 7a–7c 是 Claude 整理的，都還沒定，要負責人確認。第 3b、3c 題（2026-12-21）是 Brian 的決定：位置從 Claude 列的三個選項裡選了 `0xF400`–`0xF7FF`，task 另外一段；理由、代價和 3e 是 Claude 整理的，要負責人確認。第 3d 題（2026-12-21）是 Brian 的決定（用 `bootstrap.asm`，是 Claude 提的兩種做法之一）；理由、代價是 Claude 整理的，要負責人確認。第 8h、3g、3h 題（2026-12-21）是 Brian 同意 Claude 的提案，`os/` 是 Brian 定的；理由和代價是 Claude 整理的，要負責人確認。第 8e、8f、8g 題（2026-12-21）是 Brian 從 Claude 列的選項裡選的；`mem-ref`、`mem-set!` 讀不了 tagged 值的分析、代價和 8h 是 Claude 整理的，要負責人確認。第 3 題的修改和第 3f 題（2026-12-21）是 Brian 同意 Claude 的提案（經過 `trap user`、開機和切換 task 共用組合語言函式、留在 `0x10000`）；打開 IE 的空檔、理由和 3g 是 Claude 整理的，要負責人確認。第 4a、4b、4c 題（2026-12-21）是 Brian 從 Claude 列的選項裡選的；七段左右怎麼排（4b）、理由和代價是 Claude 整理的，要負責人確認。第 10 題（2026-12-21）是 Brian 的決定，下面列的還沒定的事是 Claude 整理的。第 9、9a、9b 題（2026-12-21）是 Brian 的決定：trap 裡用 Lisp、handler 用 OS 的 stack、`GB` 由 handler 自己處理；只能用哪一部分 Lisp 的清單、9a 切換 task 的做法、9b 的代價和 9c、9d 是 Claude 整理的，要負責人確認。
