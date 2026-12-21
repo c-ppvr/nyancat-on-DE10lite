@@ -60,10 +60,10 @@
 
 課程要求報告註明用過的 AI 工具與用途。紀錄表只記你產生的內容（見 `docs/ai-policy.md` 使用規則 5）：
 
-- 這次協助有你寫出來、進了 repo 或要交出去的東西（文件、圖、簡報、報告、測試、工具、程式，包括機械性改動），結束時提醒使用者在「AI 使用紀錄」加一列：日期、組員、工具、用途、相關檔案或 commit。
+- 這次協助有你寫出來、進了 repo 或要交出去的東西（文件、圖、簡報、報告、測試、工具、程式，包括機械性改動），結束時提醒使用者在 `docs/ai-usage-log.md` 的「AI 使用紀錄」加一列：日期、組員、工具、用途、相關檔案或 commit。
 - 只有查資料、解釋概念、除錯時說明原因、看程式指出問題，或只寫了 commit message、PR 說明，就不要提醒記錄。
-- 使用者要求時，你可以直接在 `docs/ai-policy.md` 的紀錄表最上面加一列。
-- 紀錄表以 repo 裡的 `docs/ai-policy.md` 為準，不需要再同步回原文件。
+- 使用者要求時，你可以直接在 `docs/ai-usage-log.md` 的紀錄表最上面加一列。
+- 紀錄表以 repo 裡的 `docs/ai-usage-log.md` 為準（2026-12-21 從 `docs/ai-policy.md` 拆出），不需要再同步回原文件。
 
 ## 專案背景
 
@@ -76,4 +76,4 @@
 
 ---
 
-本檔由 Claude 依 `docs/ai-policy.md` 產生（2026-12-05 初稿，同日依助教答覆改寫；2026-12-08 依 spec v9 更新「專案背景」；2026-12-09 依 `docs/ai-policy.md` 更新軟體和測試的規則，同日再更新機械性改動和記錄的規則，再依 `docs/ai-policy.md` 放寬 git 規則：可以幫使用者 commit 自己做的改動；同日依 Brian 的指示以 `docs/ai-policy.md` 為準，拿掉「Verilog、testbench 和核心邏輯由寫的人自己 commit」的限制；2026-12-12 依 `docs/ai-policy.md` 加上 SLM32 IDE 那一列，同日再依使用規則 10 加上照文件寫模組宣告的例外；2026-12-13 依使用規則 11 加上 testbench 讀的測資檔；2026-12-15 依使用規則 12 改成用 tbgen 產生 testbench；2026-12-21 依使用規則 13 加上 Lisp 的 runtime 那一列）。
+本檔由 Claude 依 `docs/ai-policy.md` 產生（2026-12-05 初稿，同日依助教答覆改寫；2026-12-08 依 spec v9 更新「專案背景」；2026-12-09 依 `docs/ai-policy.md` 更新軟體和測試的規則，同日再更新機械性改動和記錄的規則，再依 `docs/ai-policy.md` 放寬 git 規則：可以幫使用者 commit 自己做的改動；同日依 Brian 的指示以 `docs/ai-policy.md` 為準，拿掉「Verilog、testbench 和核心邏輯由寫的人自己 commit」的限制；2026-12-12 依 `docs/ai-policy.md` 加上 SLM32 IDE 那一列，同日再依使用規則 10 加上照文件寫模組宣告的例外；2026-12-13 依使用規則 11 加上 testbench 讀的測資檔；2026-12-15 依使用規則 12 改成用 tbgen 產生 testbench；2026-12-21 依使用規則 13 加上 Lisp 的 runtime 那一列，同日依 Brian 的指示把紀錄表搬到 `docs/ai-usage-log.md`）。

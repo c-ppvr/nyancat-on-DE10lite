@@ -123,9 +123,10 @@ docs/           規格與文件
 | [docs/assembler.md](docs/assembler.md) | assembler 的設計（提案）：組合語言的寫法、指示詞、怎麼產生 `.hex` |
 | [docs/emulator.md](docs/emulator.md) | SLM32 模擬器的設計和實作進度（已實作的部分已接受，其他是提案）：模擬到多細、和 CPU 怎麼比對、畫面和按鈕怎麼進出 |
 | [docs/project-structure.md](docs/project-structure.md) | 目錄、工具流程、指令 |
-| [docs/ai-policy.md](docs/ai-policy.md) | AI 使用政策與使用紀錄 |
+| [docs/ai-policy.md](docs/ai-policy.md) | AI 使用政策 |
+| [docs/ai-usage-log.md](docs/ai-usage-log.md) | AI 使用紀錄 |
 | [docs/proposal.pdf](docs/proposal.pdf) | 12/8 提案簡報，內容是改版前的設計 |
 
 ## AI 使用
 
-本組的規則比課程嚴格：**Verilog 和 testbench 由負責的組員自己寫。** assembler、模擬器、compiler 和 OS 本體的核心邏輯也由負責人自己寫；AI 用在文件、簡報、行政工作、這些軟體的測試和機械性改動（拆檔、把 spec 的表抄成程式）、轉檔工具，和 OS 以外的程式，見 [docs/ai-policy.md](docs/ai-policy.md) 的政策表。AI 產生的內容要在 [docs/ai-policy.md](docs/ai-policy.md) 的紀錄表加一列，查資料、除錯說明這類不用逐次記。給 coding agent 的規則在 [AGENTS.md](AGENTS.md)。
+本組的規則比課程嚴格：**Verilog 和 testbench 由負責的組員自己寫。** assembler、模擬器、compiler 和 OS 本體的核心邏輯也由負責人自己寫；AI 用在文件、簡報、行政工作、這些軟體的測試和機械性改動（拆檔、把 spec 的表抄成程式）、轉檔工具，和 OS 以外的程式，見 [docs/ai-policy.md](docs/ai-policy.md) 的政策表。AI 產生的內容要在 [docs/ai-usage-log.md](docs/ai-usage-log.md) 的紀錄表加一列，查資料、除錯說明這類不用逐次記。給 coding agent 的規則在 [AGENTS.md](AGENTS.md)。

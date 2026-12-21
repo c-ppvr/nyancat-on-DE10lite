@@ -49,7 +49,7 @@ Nov 21, 2026 建立 · Dec 8, 2026 改版 · [Brian Duan](https://github.com/ice
 - [Assembler 設計](assembler.md)：組合語言的寫法、指示詞、怎麼產生 `.hex`（提案）
 - [SLM32 模擬器設計](emulator.md)：模擬到多細、和 CPU 怎麼比對、畫面和按鈕怎麼進出（已實作的部分已接受，其他是提案）
 - [Lisp compiler 設計](lispc/README.md)：接受哪些寫法、各自變成哪些指令、最佳化的規定（提案）
-- [AI 使用政策](ai-policy.md)：AI 可以用在哪裡、怎麼記錄
+- [AI 使用政策](ai-policy.md)：AI 可以用在哪裡；[AI 使用紀錄](ai-usage-log.md)
 - [專案結構與工具流程](project-structure.md)：目錄和指令
 - [proposal.pdf](proposal.pdf)：12/8 的提案簡報，內容是改版前的設計
 
