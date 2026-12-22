@@ -141,16 +141,18 @@ fn run(p: &Program, entry: usize, extra_asm: &str, heap: bool) -> Outcome {
         }
     }
     assert!(halted, "no halt in {MAX_STEPS} steps\n{asm_src}");
-    let trap_halt = assembled.labels["rt.trap.halt"][0].1;
+    // rt.trap.halt 先寫七段才 halt，所以 PC 落在它和下一段 rt.set_trap_handler 之間。
+    let trap_halt =
+        assembled.labels["rt.trap.halt"][0].1..assembled.labels["rt.set_trap_handler"][0].1;
     check_halt(&mut m, trap_halt, &asm_src);
     let sp = m.reg.read(Sysreg::Sp).expect("SP unset");
     let top = m.mem.peek_u32(sp - 4).expect("cannot read stack top");
     Outcome { top, max_sp }
 }
 
-/// 停在 `trap_halt`（handlers.asm 的 `rt.trap.halt`）就是沒有掛 handler 的 trap。
-fn check_halt(m: &mut Machine, trap_halt: u32, asm_src: &str) {
-    if m.pc == trap_halt {
+/// 停在 `trap_halt`（handlers.asm 的 `rt.trap.halt` 那一段）就是沒有掛 handler 的 trap。
+fn check_halt(m: &mut Machine, trap_halt: std::ops::Range<u32>, asm_src: &str) {
+    if trap_halt.contains(&m.pc) {
         panic!(
             "trapped: pc={:#x} CAUSE={:?} EPC={:?}\n{asm_src}",
             m.pc,

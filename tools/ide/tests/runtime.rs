@@ -274,7 +274,9 @@ fn lisp_build_starts_with_handlers() {
 }
 
 /// A trap with no handler goes through the table to rt.dispatch and halts
-/// at rt.trap.halt, with in_trap still 1 and CAUSE 1 (TYPE_ERROR).
+/// in rt.trap.halt, with in_trap still 1 and CAUSE 1 (TYPE_ERROR).
+/// rt.trap.halt writes the 7-segment display before its halt, so the pc is
+/// between rt.trap.halt and the next label, rt.set_trap_handler.
 #[test]
 fn lisp_trap_halts_in_rt_trap_halt() {
     let built = call(
@@ -283,7 +285,11 @@ fn lisp_trap_halts_in_rt_trap_halt() {
     assert_eq!(built["ok"], true, "{built}");
     let st = run_built(&built);
     assert_eq!(st["stopped"]["kind"], "halt", "{st}");
-    assert_eq!(st["stopped"]["pc"], built["labels"]["rt.trap.halt"], "{st}");
+    let pc = st["stopped"]["pc"].as_u64().unwrap();
+    let lo = built["labels"]["rt.trap.halt"].as_u64().unwrap();
+    let hi = built["labels"]["rt.set_trap_handler"].as_u64().unwrap();
+    assert!((lo..hi).contains(&pc), "{st}");
+    assert_eq!(st["next"], "halt", "{st}");
     assert_eq!(st["status"]["in_trap"], true, "{st}");
     assert_eq!(st["cause_name"], "type_error", "{st}");
 }

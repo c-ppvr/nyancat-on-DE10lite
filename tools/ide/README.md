@@ -79,7 +79,7 @@ nix shell nixpkgs#lld -c tools/ide/build.sh --single
 - **Compiled assembly** 分頁是 `lispc` 這次的輸出。組譯錯誤發生在這份輸出裡時（例如 `extern` 的 label 沒人定義），點 Problems 的那一行會跳到這裡。
 - **IDE 代替 OS 設的暫存器**：IDE 沒有 OS，所以載入 Lisp 程式時照 [os.md](../../docs/os.md) 3a 開機的樣子把 HP、HL、ENV 設成 0，和 lispc 的端到端測試（`tools/lispc/tests/e2e.rs`）一樣。GB 由程式自己設。
 - **Lisp heap**（選項，預設打勾）：HP、HL = 0 時第一個 `cons`、`lambda`（會抓變數的 closure，包括用到外面變數的 named let）、`rt.make_vector` 裡的 `allocv` 就停在 HEAP_FULL。打勾時改成主記憶體最後 16 KiB（`0x14000`–`0x18000`），和 lispc 的端到端測試一樣；Memory 分頁的 Heap 按鈕跳到那裡。取消打勾可以看沒有 OS 的板子會怎樣。
-- trap 經過 trap 表跳到 handlers.asm 的 `rt.dispatch`。沒有用 `set-trap-handler` 掛 handler 時停在 `rt.trap.halt`，stack 頂端是 cause、下面是 epc（見 handlers.asm 開頭的說明）。Output 和狀態列會寫出是哪一種 trap，HEAP_FULL 時提醒打開 Lisp heap。
+- trap 經過 trap 表跳到 handlers.asm 的 `rt.dispatch`。沒有用 `set-trap-handler` 掛 handler 時停在 `rt.trap.halt` 那一段的 `halt`：七段顯示 cause 和 EPC，SP 在 OS stack（`0xF800`）上，stack 頂端是 cause、下面是 epc（見 handlers.asm 開頭的說明）。Output 和狀態列會寫出是哪一種 trap，HEAP_FULL 時提醒打開 Lisp heap。
 
 ### 積木
 

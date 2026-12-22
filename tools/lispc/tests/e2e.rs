@@ -15,12 +15,13 @@ const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
 /// 最多跑幾步；超過就當成沒有停下來。
 const MAX_STEPS: u32 = 100_000;
 
-/// 沒有掛 handler 時 trap 停下來的位址：handlers.asm 的 `rt.trap.halt`。
+/// 沒有掛 handler 時 trap 停下來的地方：handlers.asm 的 `rt.trap.halt` 那一段。
+/// 它先寫七段才 `halt`，所以 PC 落在 `rt.trap.halt` 和下一段 `rt.set_trap_handler` 之間。
 /// handlers.asm 永遠在位址 0 開始，後面接什麼都不影響它，所以只組譯它自己來找。
-fn trap_halt_pc() -> u32 {
+fn is_trap_halt(pc: u32) -> bool {
     let a = asm::assemble(&[("handlers.asm".to_string(), RT_HANDLERS.to_string())])
         .unwrap_or_else(|_| panic!("handlers.asm does not assemble"));
-    a.labels["rt.trap.halt"][0].1
+    (a.labels["rt.trap.halt"][0].1..a.labels["rt.set_trap_handler"][0].1).contains(&pc)
 }
 
 /// Lisp 原始碼 → 組合語言。任何一步報錯都讓測試失敗。
@@ -79,7 +80,7 @@ fn run_machine_setup(
 ) -> (u32, Machine) {
     let mut m = run_to_halt_setup(asm_src, heap, setup);
     // 沒有掛 handler 的 trap 停在 handlers.asm 的 `rt.trap.halt`。正常結束的 halt 在 e2e.start 裡。
-    if m.pc == trap_halt_pc() {
+    if is_trap_halt(m.pc) {
         panic!(
             "trapped: pc={:#x} CAUSE={:?} EPC={:?}\n{asm_src}",
             m.pc,
@@ -102,7 +103,7 @@ fn run_machine_setup(
 fn run_expect_trap(asm_src: &str) -> u32 {
     let mut m = run_to_halt(asm_src, None);
     assert!(
-        m.pc == trap_halt_pc(),
+        is_trap_halt(m.pc),
         "expected a trap, but halted at pc={:#x}\n{asm_src}",
         m.pc
     );
@@ -489,7 +490,7 @@ fn rt_make_vector_not_fixnum_traps() {
     let src = format!("{EXTERN_MAKE_VECTOR}(define (main) (make-vector #nil 0))");
     let mut m = run_to_halt(&format!("{}\n{RT_MAKE_VECTOR}", compile(&src)), Some(HEAP));
     assert!(
-        m.pc == trap_halt_pc(),
+        is_trap_halt(m.pc),
         "expected a trap, halted at pc={:#x}",
         m.pc
     );
