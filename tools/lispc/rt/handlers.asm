@@ -1,14 +1,41 @@
 ; handlers.asm：trap 的骨架
 ;
-; 這個檔要放在組譯輸入的「最前面」，因為向量表必須從位址 0 開始。
+; 這個檔要放在組譯輸入的「最前面」，原因有兩個：
+;   - 向量表必須從位址 0 開始。
+;   - 存放區用 load_abs / store_abs 存取，位址是 U16。
 ; codegen 的輸出接在它後面，而且 codegen 不能再輸出
 ; `jmp lisp.start` 和 `.org 516`（向量表改由這裡提供）。
 ;
 ; 結構：
-;   向量表（0..515）   每個 cause 都跳到 rt.dispatch，0 號跳到 lisp.start
-;   rt.dispatch        讀 CAUSE，查 rt.handlers，呼叫 handler，依回傳值處理
+;   向量表（0..515）     每個 cause 都跳到 rt.dispatch，0 號跳到 lisp.start
+;   rt.dispatch          把被中斷的程式的暫存器存進存放區，換到 OS stack，
+;                        讀 CAUSE，查 rt.handlers，呼叫 handler，依回傳值處理
+;   rt.trap.exit         共用的出口：從存放區讀回暫存器，最後讀回 SP，再 iret
+;   rt.trap.halt         把 cause 和 EPC 寫到七段顯示器，然後停機
 ;   rt.set_trap_handler  給 Lisp 呼叫，掛上 handler，回傳原本的 handler
-;   rt.handlers        129 個 word，初始全部是 NIL（沒有人掛）
+;   rt.handlers          129 個 word，初始全部是 NIL（沒有人掛）
+;   存放區               9 個 word，從 rt.saved_sp 開始，
+;                        第 i 格放暫存器編號 i（照 fields.sysreg）
+;   rt.hex7seg           16 個 word，十六進位數字 0..F 的七段碼
+;
+; OS stack：
+;   handler 在 OS stack 上執行。rt.dispatch 存完暫存器後把 SP 設成 0xF800，
+;   OS stack 使用 0xF800..0xFBFF。
+;   沒有 OS 的 Lisp 程式（測試、IDE）也會走到這段，所以這些程式
+;   不能使用 0xF800..0xFBFF。
+;   換 stack 時，pushraw 會寫到被中斷的程式 SP 上面那一個 word。
+;
+; 暫存器的存與還：
+;   進來時把 SP、FP、HP、HL、ENV、EPC、GB 存進存放區。
+;   出口照存放區的值寫回這些暫存器，最後寫回 SP，然後 iret。
+;   所以 handler 裡對這些暫存器的改變，離開 trap 時都會被蓋掉：
+;     - callc 回來時，ret 換回的 FP、ENV 會被蓋掉。這是刻意的：
+;       開機和切換 task 就是靠改存放區，決定 iret 之後回到哪裡。
+;     - GB 在出口換回原本的值。
+;     - HP、HL 也會換回存放區的值。HEAP_FULL 的 handler 做完 GC 後，
+;       要把新的 HP、HL 寫進 rt.saved_hp、rt.saved_hl。
+;   要改 iret 之後的暫存器，就改存放區。
+;   os/sys.asm 的 saved-ref 用 rt.saved_sp + 4i 找第 i 格。
 ;
 ; handler 的規則：
 ;   呼叫方式  (handler cause epc)，cause 和 epc 都是 fixnum
@@ -16,7 +43,7 @@
 ;                 硬體 fault：重新執行出錯的指令（例如 GC 完重新配置）
 ;                 trap user、中斷：EPC 本來就指向下一條，所以是繼續往下執行
 ;             1 = skip：跳過出錯的指令
-;                 只對硬體 fault（cause < 16）有作用：EPC + 4
+;                 只對硬體 fault（cause < 16）有作用：rt.saved_epc + 4
 ;                 trap user、中斷：跟 0 一樣，不會多跳過一條
 ;             其他（包括非 fixnum）= abort：跟沒有人掛一樣，停機
 ;
@@ -25,14 +52,24 @@
 ;   fault 一樣，dispatcher 分不出來，skip 就會多跳過一條指令。
 ;   軟體要回報錯誤時，執行一條真的會 fault 的指令，或用 `trap user`。
 ;   這樣 cause < 16 一定是硬體 fault，cause >= 16 一定是中斷或 trap user。
-;   限制      handler 執行時 in_trap = 1，任何 fault 都會直接 HALT。
-;             所以 handler 裡不能配置記憶體、不能用硬體沒實作的 [opt] 指令、
-;             不能發生型別錯誤或 overflow、不能執行 trap。
-;             除了 HEAP_FULL 的 handler，其他 handler 都不能做 GC：
-;             fault 可能發生在一段 raw 序列的中間。
+;
+; trap 裡只能用一部分 Lisp：
+;   handler 執行時 in_trap = 1，任何 fault 都會直接 HALT。所以 handler 裡：
+;     - 不能配置記憶體
+;     - 不能用硬體沒實作的 [opt] 指令
+;     - 不能發生型別錯誤或 overflow
+;     - 不能執行 trap
+;   OS stack 只有 1 KB（0xF800..0xFBFF），handler 的呼叫不能太深。
+;   除了 HEAP_FULL 的 handler，其他 handler 都不能做 GC，
+;   因為 fault 可能發生在一段 raw 序列的中間。
+;   HEAP_FULL 的 handler 做 GC 時要注意：
+;     - SP 指向 OS stack。被中斷的程式的 stack 頂端在 rt.saved_sp。
+;     - 被中斷的程式的 ENV 在 rt.saved_env。
+;     - 新的 HP、HL 要寫回存放區。
 ;
 ; 停機時（沒有人掛，或 handler 回傳 abort）：
-;   stack top 是 cause（fixnum），下面是 epc（fixnum）
+;   七段顯示器：HEX5、HEX4 是 cause，HEX3..HEX0 是 EPC 的低 16 位元（十六進位）
+;   stack top 是 cause（fixnum），下面是 epc（fixnum）。這時 SP 在 OS stack 上。
 
 
 ; 向量表：TVEC = 0，cause c 的進入點在 4 * c，每個進入點只有一條指令
@@ -169,10 +206,35 @@
 
 ; rt.dispatch：所有 trap 和中斷都從這裡進來
 ;
-; 進來時 operand stack 是被中斷的程式的狀態（precise），這裡只在它上面
-; 加東西，離開時一定要剛好恢復原狀。
-; rdreg 讀出的 raw 值都在 callc 之前轉成 fixnum 或用掉了。
+; 進來時 operand stack 是被中斷的程式的狀態（precise）。
+; 先把暫存器存進存放區，再換到 OS stack，之後的東西都推在 OS stack 上。
+; 離開時，被中斷的程式的狀態由存放區還原：SP 從存放區讀回來。
+; OS stack 上剩下什麼都沒關係，只要不 underflow。
+; 存下的 raw 值只在存放區，不在任何 stack 上。
+; rdreg 讀出、推在 OS stack 上的 raw 值，都在 callc 之前轉成 fixnum 或用掉了。
 rt.dispatch:
+        ; 1. 存下被中斷的程式的暫存器。這之前不能推任何東西。
+        ;    rdreg sp 推的是執行這條指令之前的 SP，所以 SP 要第一個存。
+        ;    之後每組 rdreg / store_abs 是一推一拿，SP 不變。
+        rdreg sp
+        store_abs rt.saved_sp
+        rdreg fp
+        store_abs rt.saved_fp
+        rdreg hp
+        store_abs rt.saved_hp
+        rdreg hl
+        store_abs rt.saved_hl
+        rdreg env
+        store_abs rt.saved_env
+        rdreg epc
+        store_abs rt.saved_epc
+        rdreg gb
+        store_abs rt.saved_gb
+        ; 2. 換到 OS stack。
+        ;    pushraw 會寫到被中斷的程式 SP 上面那一格（9a 的代價）。
+        pushraw 63488             ; 0xF800
+        wrreg sp                  ;                     （OS stack，空的）
+        ; 3. 查表，呼叫 handler
         rdreg epc
         rawfix                    ; epc                 （handler 的 arg1）
         rdreg cause
@@ -186,46 +248,134 @@ rt.dispatch:
         dup
         brnil rt.trap.default     ; epc cause h         （h 是 NIL：沒有人掛）
         callc 2                   ; action
+        ; callc 回來時，ret 換回的 FP、ENV 之後會被出口蓋掉（刻意的，見檔案開頭）。
         ; 用 eq，不用 fxeq：fxeq 會檢查型別，handler 回傳非 fixnum 時會在
         ; in_trap = 1 的狀態下觸發 TYPE_ERROR，變成 nested fault。
         ; eq 只比較 bit pattern，非 fixnum 一律不相等，自然落到 abort。
         dup
         pushi 0
         eq
-        brtrue rt.trap.resume     ; action
+        brtrue rt.trap.exit       ; action              （resume：留在 OS stack 上沒關係）
         pushi 1
         eq
-        brtrue rt.trap.skip       ;                     （原狀）
-        jmp rt.trap.abort         ;                     （原狀）
+        brtrue rt.trap.skip       ;                     （OS stack，空的）
+        jmp rt.trap.abort         ;                     （OS stack，空的）
 
-rt.trap.resume:                   ; action
-        drop                      ;                     （原狀）
-        iret
-
-rt.trap.skip:                     ;                     （原狀）
+rt.trap.skip:                     ;                     （OS stack）
+        ; CAUSE 暫存器到這裡還是對的：in_trap = 1 時不會再有 trap 進來。
         rdreg cause
         pushraw 16
         rult                      ; cause < 16：硬體 fault
-        brnil rt.trap.iret        ; 中斷或 trap user：EPC 已經是下一條
-        rdreg epc
+        brnil rt.trap.exit        ; 中斷或 trap user：EPC 已經是下一條
+        ; 改存放區，不改 EPC 暫存器：出口會用存放區的值把 EPC 蓋掉。
+        load_abs rt.saved_epc
         pushraw 4
         radd
+        store_abs rt.saved_epc
+        ; 往下接到出口
+
+; rt.trap.exit：resume 和 skip 共用的出口
+;   iret 只做 PC = EPC，所以 EPC 一定要在 iret 之前寫回。
+;   SP 最後才寫回：寫回之後就回到被中斷的程式的 stack。
+rt.trap.exit:                     ;                     （OS stack，剩什麼都沒關係）
+        load_abs rt.saved_fp
+        wrreg fp
+        load_abs rt.saved_env
+        wrreg env
+        load_abs rt.saved_epc
         wrreg epc
-rt.trap.iret:
+        load_abs rt.saved_hp
+        wrreg hp
+        load_abs rt.saved_hl
+        wrreg hl
+        load_abs rt.saved_gb
+        wrreg gb                  ; GB 換回原本的值
+        load_abs rt.saved_sp
+        wrreg sp                  ; 回到被中斷的程式的 stack
         iret
 
-rt.trap.abort:                    ;                     （原狀）
+rt.trap.abort:                    ;                     （OS stack，空的）
         rdreg epc
         rawfix
         rdreg cause
         rawfix                    ; epc cause
         jmp rt.trap.halt
 
-rt.trap.default:                  ; epc cause NIL
+rt.trap.default:                  ; epc cause NIL       （OS stack）
         drop                      ; epc cause
-rt.trap.halt:
-        ; 之後要在硬體上顯示錯誤，就在這裡加：
-        ; 例如把 cause 和 epc 寫到 7 段顯示器或 LED 的 MMIO 位址。
+rt.trap.halt:                     ; epc cause           （OS stack）
+        ; 七段顯示器：HEX5、HEX4 = cause，HEX3..HEX0 = EPC 的低 16 位元。
+        ; 每一位：移位、取 4 bits、查 rt.hex7seg、寫進 MMIO。
+        ; 直接讀 CAUSE、EPC 暫存器，值跟 stack 上的一樣。
+        ; 每一段都一推一拿，stack 上的 epc cause 不動。
+        rdreg cause               ; HEX5：cause[7:4]
+        pushraw 4
+        rshr
+        pushraw 15
+        rand
+        pushraw 2
+        rshl
+        pushraw rt.hex7seg
+        radd
+        load_32
+        store_abs 65316           ; 0xFF24
+
+        rdreg cause               ; HEX4：cause[3:0]
+        pushraw 15
+        rand
+        pushraw 2
+        rshl
+        pushraw rt.hex7seg
+        radd
+        load_32
+        store_abs 65312           ; 0xFF20
+
+        rdreg epc                 ; HEX3：epc[15:12]
+        pushraw 12
+        rshr
+        pushraw 15
+        rand
+        pushraw 2
+        rshl
+        pushraw rt.hex7seg
+        radd
+        load_32
+        store_abs 65308           ; 0xFF1C
+
+        rdreg epc                 ; HEX2：epc[11:8]
+        pushraw 8
+        rshr
+        pushraw 15
+        rand
+        pushraw 2
+        rshl
+        pushraw rt.hex7seg
+        radd
+        load_32
+        store_abs 65304           ; 0xFF18
+
+        rdreg epc                 ; HEX1：epc[7:4]
+        pushraw 4
+        rshr
+        pushraw 15
+        rand
+        pushraw 2
+        rshl
+        pushraw rt.hex7seg
+        radd
+        load_32
+        store_abs 65300           ; 0xFF14
+
+        rdreg epc                 ; HEX0：epc[3:0]
+        pushraw 15
+        rand
+        pushraw 2
+        rshl
+        pushraw rt.hex7seg
+        radd
+        load_32
+        store_abs 65296           ; 0xFF10
+                                  ; epc cause           （跟進來時一樣）
         halt
 
 
@@ -413,6 +563,50 @@ rt.handlers:
         .word 6               ; 126：reserved
         .word 6               ; 127：reserved
         .word 6               ; 128：USER
+
+
+; 存放區：第 i 格放暫存器編號 i（照 fields.sysreg），位址是 rt.saved_sp + 4i。
+; 5 號（TVEC）和 7 號（CAUSE）不存，但格子一定要留著。
+; os/sys.asm 的 saved-ref 用 rt.saved_sp + 4i 找格子，少了空格，後面幾格的位置就錯了。
+; 只用 load_abs / store_abs 存取（U16 位址），所以這個檔要排在最前面。
+; 裡面放的是 raw 值，不是 Lisp 值。
+rt.saved_sp:
+        .word 0               ; 0：SP
+rt.saved_fp:
+        .word 0               ; 1：FP
+rt.saved_hp:
+        .word 0               ; 2：HP
+rt.saved_hl:
+        .word 0               ; 3：HL
+rt.saved_env:
+        .word 0               ; 4：ENV
+        .word 0               ; 5：TVEC（不存，空格）
+rt.saved_epc:
+        .word 0               ; 6：EPC
+        .word 0               ; 7：CAUSE（不存，空格）
+rt.saved_gb:
+        .word 0               ; 8：GB
+
+
+; rt.hex7seg：十六進位數字 d 的七段碼在 rt.hex7seg + 4 * d
+; 0 是亮。bit 0..6 = 段 a..g。b、d 用小寫。
+rt.hex7seg:
+        .word 64              ; 0  0x40
+        .word 121             ; 1  0x79
+        .word 36              ; 2  0x24
+        .word 48              ; 3  0x30
+        .word 25              ; 4  0x19
+        .word 18              ; 5  0x12
+        .word 2               ; 6  0x02
+        .word 120             ; 7  0x78
+        .word 0               ; 8  0x00
+        .word 16              ; 9  0x10
+        .word 8               ; A  0x08
+        .word 3               ; b  0x03
+        .word 70              ; C  0x46
+        .word 33              ; d  0x21
+        .word 6               ; E  0x06
+        .word 14              ; F  0x0E
 
 ; 接在這份後面組譯的成為整份程式最開始的地方
 lisp.start:
