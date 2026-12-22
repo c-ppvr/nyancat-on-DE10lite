@@ -52,6 +52,7 @@ set_global_assignment -name VERILOG_FILE ../rtl/cpu/sysreg.v
 set_global_assignment -name VERILOG_FILE ../rtl/cpu/sysreg_new_data_selector.v
 set_global_assignment -name VERILOG_FILE ../rtl/cpu/trap_unit.v
 set_global_assignment -name VERILOG_FILE ../rtl/cpu/write_data_selector.v
+set_global_assignment -name VERILOG_FILE ../rtl/display/vga_timing.v
 
 # ==== Pins (DE10-Lite) ====
 # From the Terasic System Builder pin table. Port names follow docs/spec.md.
