@@ -290,6 +290,23 @@ fn lisp_trap_halts_in_rt_trap_halt() {
     let hi = built["labels"]["rt.set_trap_handler"].as_u64().unwrap();
     assert!((lo..hi).contains(&pc), "{st}");
     assert_eq!(st["next"], "halt", "{st}");
+    // SP is on the OS stack (0xF800), with only cause and epc on it: the
+    // stack view starts at the OS stack's start, so it shows both and is
+    // not cut.
+    let stack = st["stack"].as_array().unwrap();
+    assert_eq!(stack.len(), 2, "{st}");
+    assert_eq!(stack[0]["addr"], 0xF804, "{st}");
+    assert_eq!(stack[0]["desc"], "fix 1", "{st}");
+    let epc = st["regs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "epc")
+        .unwrap()["value"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(stack[1]["value"], epc << 3, "{st}");
+    assert_eq!(st["stack_cut"], false, "{st}");
     assert_eq!(st["status"]["in_trap"], true, "{st}");
     assert_eq!(st["cause_name"], "type_error", "{st}");
 }

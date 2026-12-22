@@ -25,6 +25,10 @@ use session::{Pause, Region, STACK_BASE, Session, Stopped, Until};
 
 /// Most stack words the state sends; deeper ones are cut off at the bottom.
 const STACK_VIEW_LEN: u32 = 256;
+/// The OS stack, `[start, end)` (docs/os.md, questions 2c and 9a): rt.dispatch
+/// in handlers.asm moves SP here before it calls a handler, so handlers and
+/// the halt in rt.trap.halt run on it.
+const OS_STACK: (u32, u32) = (0xF800, 0xFC00);
 /// Most `out` values the state sends (the newest ones).
 const OUT_VIEW_LEN: usize = 500;
 /// Most history entries the state sends (the newest ones).
@@ -507,14 +511,25 @@ fn state(s: &mut Session) -> Value {
     })
 }
 
-/// The operand stack, top first, with notes from the frame headers.
-/// Shown from STACK_BASE (or from SP − 256 words when SP is below it, as
-/// for another task's stack) up to SP.
+/// The operand stack, top first, with notes from the frame headers, up to SP.
+/// It starts at the bottom of the stack SP is in: STACK_BASE, or the OS
+/// stack's start when SP is on the OS stack (in a handler, or halted in
+/// rt.trap.halt). For any other SP below STACK_BASE (for example another
+/// task's stack) the bottom is not known, so it shows 256 words and says the
+/// stack is cut.
 fn stack_view(s: &mut Session, frames: &[session::FrameInfo]) -> (Vec<Value>, bool) {
     let sp = s.reg(Sysreg::Sp).unwrap_or(STACK_BASE);
-    let mut bottom = if sp >= STACK_BASE { STACK_BASE } else { sp };
     let lowest = sp.saturating_sub(4 * STACK_VIEW_LEN);
-    let cut = bottom < lowest || sp < STACK_BASE;
+    let (mut bottom, mut cut) = if sp >= STACK_BASE {
+        (STACK_BASE, false)
+    } else if (OS_STACK.0..=OS_STACK.1).contains(&sp) {
+        (OS_STACK.0, false)
+    } else {
+        (lowest, true)
+    };
+    if bottom < lowest {
+        cut = true;
+    }
     bottom = bottom.max(lowest) & !3;
 
     let note = |addr: u32| -> Option<String> {
