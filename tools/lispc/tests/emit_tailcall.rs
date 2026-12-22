@@ -18,6 +18,9 @@ use lispc::backend::lir::{Block, Callee, Expr, Func, Place, Program, Stmt, Term}
 const STACK_BASE: u32 = 0x0001_0000;
 /// trap 向量表和 `rt.dispatch`，一律放在組譯輸入的最前面（負責人 12/21 決定），和 e2e.rs 一樣。
 const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
+/// handlers.asm 的 `rt.trap.halt` 查的七段碼表。組譯時放在最後面，不能緊接在 handlers.asm 後面
+/// （reset 跳到 `lisp.start`，會跑進表裡）。
+const RT_HEX7SEG: &str = include_str!("../rt/hex7seg.asm");
 const MAX_STEPS: u32 = 200_000;
 /// 給 `makeclosure` 用的 heap，和 e2e.rs 一樣。
 const HEAP: (u32, u32) = (0x0001_4000, 0x0001_8000);
@@ -96,6 +99,7 @@ fn run(p: &Program, entry: usize, extra_asm: &str, heap: bool) -> Outcome {
     let assembled = asm::assemble(&[
         ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
         ("tail.s".to_string(), asm_src.clone()),
+        ("hex7seg.asm".to_string(), RT_HEX7SEG.to_string()),
     ])
     .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
     let program: Vec<u32> = assembled

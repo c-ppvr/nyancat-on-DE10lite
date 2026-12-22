@@ -2,7 +2,8 @@
 //! `rt.trap.halt`（七段）、`rt.set_trap_handler`。
 //!
 //! 照 handlers.asm 開頭的說明組譯：handlers.asm 放最前面（向量表從位址 0 開始），
-//! lispc 的輸出接在後面，手寫的組合語言函式（給 `extern` 呼叫、用來製造 fault）放最後。
+//! lispc 的輸出接在後面，再來是手寫的組合語言函式（給 `extern` 呼叫、用來製造 fault），
+//! 最後是 `rt.trap.halt` 查的七段碼表 hex7seg.asm。
 //! 答案照 handlers.asm 的註解、docs/os.md 第 4b、9a、9c、9e 題和 docs/slm32-v0.2.4.toml
 //! 「Trap 總則」手算。
 
@@ -13,6 +14,9 @@ use emu::run::{Step, step};
 use isa::Sysreg;
 
 const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
+/// handlers.asm 的 `rt.trap.halt` 查的七段碼表。組譯時放在最後面，不能緊接在 handlers.asm 後面
+/// （reset 跳到 `lisp.start`，會跑進表裡）。
+const RT_HEX7SEG: &str = include_str!("../rt/hex7seg.asm");
 
 /// SP 的 reset 值（docs/slm32-v0.2.4.toml「Reset」）。
 const STACK_BASE: u32 = 0x0001_0000;
@@ -268,8 +272,9 @@ fn run(lisp: &str) -> Run {
         ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
         ("e2e.s".to_string(), lisp_asm.clone()),
         ("helpers.asm".to_string(), ASM_HELPERS.to_string()),
+        ("hex7seg.asm".to_string(), RT_HEX7SEG.to_string()),
     ];
-    let asm_all = format!("{RT_HANDLERS}\n{lisp_asm}\n{ASM_HELPERS}");
+    let asm_all = format!("{RT_HANDLERS}\n{lisp_asm}\n{ASM_HELPERS}\n{RT_HEX7SEG}");
     let assembled = asm::assemble(&sources)
         .unwrap_or_else(|d| panic!("assemble failed ({} errors)\n{lisp_asm}", d.len()));
     let labels = assembled

@@ -6,6 +6,10 @@
 ; codegen 的輸出接在它後面，而且 codegen 不能再輸出
 ; `jmp lisp.start` 和 `.org 516`（向量表改由這裡提供）。
 ;
+; rt.trap.halt 查的七段碼表 rt.hex7seg 在 hex7seg.asm，組譯時要一起加。
+; 它不能緊接在這份後面（reset 跳到 lisp.start，會跑進表裡），
+; 放在 codegen 的輸出之後。
+;
 ; 結構：
 ;   向量表（0..515）     每個 cause 都跳到 rt.dispatch，0 號跳到 lisp.start
 ;   rt.dispatch          把被中斷的程式的暫存器存進存放區，換到 OS stack，
@@ -16,7 +20,7 @@
 ;   rt.handlers          129 個 word，初始全部是 NIL（沒有人掛）
 ;   存放區               9 個 word，從 rt.saved_sp 開始，
 ;                        第 i 格放暫存器編號 i（照 fields.sysreg）
-;   rt.hex7seg           16 個 word，十六進位數字 0..F 的七段碼
+;   （rt.hex7seg         在 hex7seg.asm）
 ;
 ; OS stack：
 ;   handler 在 OS stack 上執行。rt.dispatch 存完暫存器後把 SP 設成 0xF800，
@@ -587,26 +591,6 @@ rt.saved_epc:
 rt.saved_gb:
         .word 0               ; 8：GB
 
-
-; rt.hex7seg：十六進位數字 d 的七段碼在 rt.hex7seg + 4 * d
-; 0 是亮。bit 0..6 = 段 a..g。b、d 用小寫。
-rt.hex7seg:
-        .word 64              ; 0  0x40
-        .word 121             ; 1  0x79
-        .word 36              ; 2  0x24
-        .word 48              ; 3  0x30
-        .word 25              ; 4  0x19
-        .word 18              ; 5  0x12
-        .word 2               ; 6  0x02
-        .word 120             ; 7  0x78
-        .word 0               ; 8  0x00
-        .word 16              ; 9  0x10
-        .word 8               ; A  0x08
-        .word 3               ; b  0x03
-        .word 70              ; C  0x46
-        .word 33              ; d  0x21
-        .word 6               ; E  0x06
-        .word 14              ; F  0x0E
 
 ; 接在這份後面組譯的成為整份程式最開始的地方
 lisp.start:

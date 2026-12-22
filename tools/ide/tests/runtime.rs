@@ -45,8 +45,13 @@ fn every_file_assembles() {
     }
     // Only rt/: an os/ file may name labels of the OS and the task
     // (os.globals, nyan.start, docs/os.md item 9e), defined elsewhere.
+    // A file goes with the rt/ files it uses (handlers.asm uses rt.hex7seg).
     for (name, text) in rt::files().iter().filter(|(n, _)| n.starts_with("rt/")) {
-        let r = call(json!({ "cmd": "assemble", "files": [{ "name": name, "text": text }] }));
+        let mut files = vec![json!({ "name": name, "text": text })];
+        for (n, t) in rt::needed(text, &[(name.to_string(), text.to_string())]) {
+            files.push(json!({ "name": n, "text": t }));
+        }
+        let r = call(json!({ "cmd": "assemble", "files": files }));
         assert_eq!(r["ok"], true, "{name}: {r}");
     }
 }
@@ -130,13 +135,14 @@ const MV_SRC: &str = "(extern (make-vector n x) rt.make_vector)\n\
                       (define (main) (+ 0 (vector-length (make-vector 5 7))))";
 
 /// The runtime files `generated` lists as added by the build because the
-/// program calls them (the trap table, added to every Lisp build, left out).
+/// program calls them (the trap table and the files it uses, added to every
+/// Lisp build, left out).
 fn added(built: &Value) -> Vec<String> {
     built["generated"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|g| g["runtime"] == true && g["trap_table"] != true)
+        .filter(|g| g["runtime"] == true && g["trap_table"] != true && g["for_handlers"] != true)
         .map(|g| g["name"].as_str().unwrap().to_string())
         .collect()
 }
@@ -309,6 +315,32 @@ fn lisp_trap_halts_in_rt_trap_halt() {
     assert_eq!(st["stack_cut"], false, "{st}");
     assert_eq!(st["status"]["in_trap"], true, "{st}");
     assert_eq!(st["cause_name"], "type_error", "{st}");
+}
+
+/// rt.trap.halt in handlers.asm reads rt.hex7seg in rt/hex7seg.asm, so every
+/// Lisp build adds that file too, without the program calling it: last, after
+/// lispc's output (not right after handlers.asm, where reset lands), and
+/// marked `for_handlers`, not as a file the program calls.
+#[test]
+fn lisp_build_adds_hex7seg_last() {
+    let built = call(
+        json!({ "cmd": "build", "files": [{ "name": "v.lisp", "text": "(define (main) 5)" }] }),
+    );
+    assert_eq!(built["ok"], true, "{built}");
+    let generated = built["generated"].as_array().unwrap();
+    let hex: Vec<_> = generated
+        .iter()
+        .filter(|g| g["name"] == "rt/hex7seg.asm")
+        .collect();
+    assert_eq!(hex.len(), 1, "{built}");
+    assert_eq!(hex[0]["runtime"], true);
+    assert_eq!(hex[0]["for_handlers"], true);
+    assert_eq!(generated.last().unwrap()["name"], "rt/hex7seg.asm");
+    assert!(
+        built["labels"]["rt.hex7seg"].as_u64() > built["labels"]["v.start"].as_u64(),
+        "{built}"
+    );
+    assert_eq!(added(&built), Vec::<String>::new());
 }
 
 /// A program that calls set-trap-handler (a label in handlers.asm) does not

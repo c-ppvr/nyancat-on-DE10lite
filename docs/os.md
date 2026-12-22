@@ -229,6 +229,8 @@ OS 的 stack 不緊貼 `0xFF00`，它的頂端和 `0xFF00` 之間留一段空隙
 
 2026-12-21 組員 1 定：組譯順序是 `handlers.asm`、`bootstrap.asm`、OS 的程式（`os.asm`），再接其他程式。reset 跳到 `lisp.start`，也就是 handlers.asm 的結尾，正好落在 `bootstrap.asm` 的第一條。`bootstrap.asm` 設好 OS 的 `HP`、`HL`（3b），不用 `jmp`，直接往下接到 OS 的起始程式（`pushraw 名字.globals`、`wrreg gb`、`call 名字.init`）。
 
+> **12/22**：組員 1 決定把 `rt.trap.halt` 查的七段碼表拆到 `tools/lispc/rt/hex7seg.asm`。它排在最後面，所以順序是 `handlers.asm`、`bootstrap.asm`、`os.asm`、其他程式、`hex7seg.asm`。它不能緊接在 handlers.asm 後面，因為 `lisp.start` 那裡要是 `bootstrap.asm` 的第一條。
+
 為什麼：lispc 的起始程式不設 `HP`、`HL`，但 OS 的全域變數初始值在 `init` 裡就可能配置記憶體，所以一定要有東西在它之前執行。放一個組合語言檔不用改 lispc 的起始程式，也不用改 handlers.asm（沒有 OS 的 Lisp 程式不需要設 `HP`、`HL`）。
 
 代價：

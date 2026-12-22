@@ -12,15 +12,21 @@ const STACK_BASE: u32 = 0x0001_0000;
 /// trap 向量表和 `rt.dispatch`。Lisp 程式一律把它放在組譯輸入的最前面（負責人 12/21 決定），
 /// lispc 的輸出接在它後面，`lisp.start` 就是 lispc 輸出的開頭。
 const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
+/// handlers.asm 的 `rt.trap.halt` 查的七段碼表。組譯時放在最後面，不能緊接在 handlers.asm 後面
+/// （reset 跳到 `lisp.start`，會跑進表裡）。
+const RT_HEX7SEG: &str = include_str!("../rt/hex7seg.asm");
 /// 最多跑幾步；超過就當成沒有停下來。
 const MAX_STEPS: u32 = 100_000;
 
 /// 沒有掛 handler 時 trap 停下來的地方：handlers.asm 的 `rt.trap.halt` 那一段。
 /// 它先寫七段才 `halt`，所以 PC 落在 `rt.trap.halt` 和下一段 `rt.set_trap_handler` 之間。
-/// handlers.asm 永遠在位址 0 開始，後面接什麼都不影響它，所以只組譯它自己來找。
+/// handlers.asm 永遠在位址 0 開始，後面接什麼都不影響它，所以只組譯它和 hex7seg.asm 來找。
 fn is_trap_halt(pc: u32) -> bool {
-    let a = asm::assemble(&[("handlers.asm".to_string(), RT_HANDLERS.to_string())])
-        .unwrap_or_else(|_| panic!("handlers.asm does not assemble"));
+    let a = asm::assemble(&[
+        ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
+        ("hex7seg.asm".to_string(), RT_HEX7SEG.to_string()),
+    ])
+    .unwrap_or_else(|_| panic!("handlers.asm does not assemble"));
     (a.labels["rt.trap.halt"][0].1..a.labels["rt.set_trap_handler"][0].1).contains(&pc)
 }
 
@@ -137,6 +143,7 @@ fn run_to_halt_setup(
     let assembled = asm::assemble(&[
         ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
         ("e2e.s".to_string(), asm_src.to_string()),
+        ("hex7seg.asm".to_string(), RT_HEX7SEG.to_string()),
     ])
     .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
     let program: Vec<u32> = assembled

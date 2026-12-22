@@ -161,6 +161,10 @@ fn is_lisp(file: &Value, name: &str) -> bool {
 /// A Lisp program that calls a runtime function (`tools/lispc/rt/`) or an
 /// OS function (`os/`, see src/rt.rs) gets its file added after the others, unless one of them (or handlers.asm)
 /// defines the label; it is listed in `generated` with `"runtime": true`.
+/// Runtime files that handlers.asm itself uses (`rt/hex7seg.asm`, the
+/// 7-segment table rt.trap.halt reads) are added the same way, last, and
+/// listed with `"runtime": true, "for_handlers": true`. They cannot go
+/// right after handlers.asm: reset jumps to `lisp.start`, its end.
 ///
 /// The answer is the `assemble` answer plus `"lisp": true|false`,
 /// `"stage": "compile"|"assemble"` (where it failed) and
@@ -238,6 +242,16 @@ fn build(req: &Value) -> Result<Value, String> {
         for (name, text) in rt::needed(compiled, &known) {
             generated.push(json!({ "file": null, "name": name, "asm": text, "runtime": true }));
             asm_files.push((name.to_string(), text.to_string()));
+            known.push((name.to_string(), text.to_string()));
+        }
+        // Runtime files handlers.asm uses (rt.hex7seg), unless already there.
+        if let Some((_, h)) = &handlers {
+            for (name, text) in rt::needed(h, &known) {
+                generated.push(json!({
+                    "file": null, "name": name, "asm": text, "runtime": true, "for_handlers": true,
+                }));
+                asm_files.push((name.to_string(), text.to_string()));
+            }
         }
     }
     if let Some(h) = handlers {

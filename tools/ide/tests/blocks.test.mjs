@@ -369,7 +369,7 @@ test("a make-vector block builds (the build adds rt/make_vector.asm) and runs", 
     assert.deepEqual(g.runtime, ["rt/make_vector.asm"]);
     // Sent as the page does: only the Lisp; the build adds the runtime file.
     const built = call({ cmd: "build", files: [{ name: "t.blocks", text: g.code, lang: "lisp" }] });
-    assert.deepEqual(built.generated.filter((x) => x.runtime && !x.trap_table).map((x) => x.name), ["rt/make_vector.asm"]);
+    assert.deepEqual(built.generated.filter((x) => x.runtime && !x.trap_table && !x.for_handlers).map((x) => x.name), ["rt/make_vector.asm"]);
     // The trap table goes first in every Lisp build, also without a call to it.
     assert.deepEqual(built.generated.filter((x) => x.trap_table).map((x) => x.name), ["rt/handlers.asm"]);
     assert.equal(built.ok, true, JSON.stringify(built.diagnostics) + "\n" + g.code);
