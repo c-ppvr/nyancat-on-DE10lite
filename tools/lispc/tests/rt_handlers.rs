@@ -56,14 +56,14 @@ const DIGIT_SEGS: [&str; 16] = [
     "abcefg", "cdefg", "adef", "bcdeg", "adefg", "aefg",
 ];
 
-/// 一位十六進位的七段碼，bit 0..6 = 段 a..g，0 是亮（docs/interfaces.md 的 I/O 暫存器表）。
-/// 只算 bit 0..6；bit 7 是小數點，docs/os.md 第 4b 題沒有定，見 `hex_digits`。
+/// 一位十六進位的七段碼，bit 0..6 = 段 a..g，bit 7 是小數點，0 是亮
+/// （docs/interfaces.md 的 I/O 暫存器表）。小數點不亮，所以 bit 7 是 1（docs/os.md 第 4b 題）。
 fn seg7(d: u32) -> u8 {
     let lit: u8 = DIGIT_SEGS[d as usize]
         .bytes()
         .map(|c| 1u8 << (c - b'a'))
         .fold(0, |a, b| a | b);
-    !lit & 0x7F
+    !lit
 }
 
 /// 停機時七段該顯示的值，`[HEX0, ..., HEX5]`：HEX5、HEX4 是 cause，HEX3..HEX0 是 EPC 的低 16 位元
@@ -424,7 +424,7 @@ fn halt_shows_cause_and_epc_on_hex() {
     ] {
         let r = run(lisp);
         r.trap_halt();
-        let hex = r.m.mem.io.hex.map(|b| b & 0x7F);
+        let hex = r.m.mem.io.hex;
         assert_eq!(hex, hex_digits(cause, r.label(epc_label)), "cause {cause}");
     }
 }
@@ -574,7 +574,7 @@ fn abort_halts_after_handler() {
     // 被中斷的 stack 原封不動：7 0 還在上面。
     assert_eq!(r.task_stack(0), fix(0));
     assert_eq!(r.task_stack(1), fix(7));
-    let hex = r.m.mem.io.hex.map(|b| b & 0x7F);
+    let hex = r.m.mem.io.hex;
     assert_eq!(hex, hex_digits(3, r.label("t.div_zero.fault")));
 }
 
