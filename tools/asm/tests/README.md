@@ -1,6 +1,6 @@
 # assembler 的測試
 
-這個資料夾放 assembler 的測試，可以用 AI 寫（[ai-policy.md](../../../docs/ai-policy.md)）。assembler 本身在 `../src/`，由負責人自己寫。設計見 [assembler.md](../../../docs/assembler.md)。
+這個資料夾放 assembler 的測試。assembler 本身在 `../src/`。設計見 [assembler.md](../../../docs/assembler.md)。
 
 ## judge
 

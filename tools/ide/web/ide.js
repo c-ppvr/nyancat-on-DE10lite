@@ -465,7 +465,12 @@ function renderGenerated(name, hitLine) {
   if (!generated.length) { pane.append(el("div", "muted", "Build a Lisp or blocks file to see what lispc makes of it.")); return; }
   for (const g of generated) {
     if (name && g.name !== name) continue;
-    pane.append(el("div", "muted", g.runtime ? `; ${g.name} — Lisp runtime, added because the program calls it` : `; ${g.name} — lispc's output for ${g.file}`));
+    const note = g.trap_table ? `; ${g.name} — Lisp runtime: the trap table and rt.dispatch, put first in every Lisp build`
+      : g.for_handlers ? `; ${g.name} — Lisp runtime: used by handlers.asm, added to every Lisp build`
+      : g.runtime && String(g.name).startsWith("os/") ? `; ${g.name} — OS file, added because the program calls it`
+      : g.runtime ? `; ${g.name} — Lisp runtime, added because the program calls it`
+      : `; ${g.name} — lispc's output for ${g.file}`;
+    pane.append(el("div", "muted", note));
     g.asm.split("\n").forEach((line, i) => {
       const d = el("div", "gen-line" + (hitLine === i + 1 ? " hit" : ""));
       d.innerHTML = `<span class="hl-paren">${String(i + 1).padStart(4)}  </span>` + (highlightAsm(line) || " ");
@@ -705,7 +710,8 @@ const regValue = (st, name) => st.regs.find((r) => r.name === name)?.value ?? nu
 function stopMessage(st) {
   const s = st.stopped;
   if (s.kind === "halt" && st.status.in_trap) {
-    let msg = `trap ${st.cause_name ?? "?"} at ${hex0x(regValue(st, "epc"), 4)} (halted in the trap table: there is no OS)`;
+    const where = program?.lisp ? "no handler set: halted in rt.trap.halt" : "halted in the trap table: there is no OS";
+    let msg = `trap ${st.cause_name ?? "?"} at ${hex0x(regValue(st, "epc"), 4)} (${where})`;
     if (st.cause_name === "heap_full" && program?.lisp && !$("opt-heap").checked) msg += " — turn on \"Lisp heap\" in Options";
     else if (st.cause_name === "heap_full") msg += " — the heap is full";
     else if (st.cause_name === "unimpl" && st.min) msg += " — an [opt] instruction on the minimal CPU (--min)";

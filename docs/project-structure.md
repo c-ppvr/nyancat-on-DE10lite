@@ -25,7 +25,7 @@ nyancat-on-DE10lite/
 │   ├── asm/             assembler
 │   ├── emu/             SLM32 模擬器（不叫 sim，因為 sim/ 是 testbench）
 │   ├── lispc/           Lisp compiler
-│   ├── ide/             SLM32 IDE：網頁上的編輯器和除錯器，呼叫 asm、emu 的函式庫（AI 寫的工具，見 ai-policy.md）
+│   ├── ide/             SLM32 IDE：網頁上的編輯器和除錯器，呼叫 asm、emu 的函式庫
 │   └── target/          cargo 的編譯輸出，不進版控
 ├── sw/                  在 SLM32 上跑的程式
 │   ├── os/core/         組員 1：OS 核心（trap 的進出、排程器、task 切換、GC、UNIMPL handler），組合語言
@@ -53,14 +53,7 @@ nyancat-on-DE10lite/
 `tools/`、`sw/`、`build/` 的排法照三個原則：
 
 - **一人一個資料夾**，和 `rtl/` 一樣。OS 核心和 OS 的 I/O 程式分屬組員 1 和組員 4，所以分成 `sw/os/core/` 和 `sw/os/io/`。
-- **路徑就分得出哪些自己寫、哪些可以用 AI 寫**（規則見 [ai-policy.md](ai-policy.md)）。助教看 commit 紀錄時，從路徑就看得出來。
-
-  | 路徑 | 能不能用 AI 寫 |
-  | --- | --- |
-  | `rtl/`、`sim/`、`tools/*/src/`（`tools/ide/` 除外）、`sw/os/` | 不行，由負責人自己寫。例外：`rtl/` 裡照文件寫、只有模組宣告的新檔案可以用 AI 建立（2026-12-12，見 ai-policy.md 使用規則 10） |
-  | `tools/*/tests/`、`sw/tests/`、`scripts/` | 可以，負責人要讀過、講得出在測什麼或怎麼轉 |
-  | `tools/ide/`（整個資料夾，2026-12-12 加） | 可以。IDE 是給組員用的工具，不是四個軟體之一；它只呼叫 asm、emu 的函式庫 |
-  | `sw/nyan/`、`sw/tinylm/`、`sw/badapple/` | 不限制，負責人要講得出程式怎麼運作 |
+- **路徑就分得出每一份程式是誰寫的**。助教看 commit 紀錄時，從路徑就看得出來。哪些路徑可以用 AI 寫，見 [ai-policy.md](ai-policy.md) 的「依路徑分」。
 
   Rust 工具的測試放在每個工具的 `tests/` 資料夾，不寫成 `src/` 裡的 `#[cfg(test)]`。
   - 好處：寫在 `src/` 裡的話，AI 寫的測試和負責人寫的程式會在同一個檔案、同一個 commit 裡，分不開。
@@ -114,7 +107,7 @@ Quartus 的 IP（PLL、SDRAM 控制器）放 `ip/<名稱>/`，由 Quartus 產生
 
 ## Spade 草稿區
 
-`playground/spade/` 是選用的草稿區：組員可以先用 Spade 寫自己的模組、跑測試確認會動，再自己翻譯成 Verilog 放進 `rtl/`。它不在 `rtl/`、`sim/` 底下，所以 `just sim`、`just lint` 和 Quartus 都不會讀到。編譯器產生的 `build/spade.sv` 不進版控，也不要複製到 `rtl/`。AI 規則和 Verilog 相同，細節見 [playground/spade/README.md](../playground/spade/README.md)。
+`playground/spade/` 是選用的草稿區：組員可以先用 Spade 寫自己的模組、跑測試確認會動，再自己翻譯成 Verilog 放進 `rtl/`。它不在 `rtl/`、`sim/` 底下，所以 `just sim`、`just lint` 和 Quartus 都不會讀到。編譯器產生的 `build/spade.sv` 不進版控，也不要複製到 `rtl/`。細節見 [playground/spade/README.md](../playground/spade/README.md)。
 
 ## 指令
 

@@ -1,5 +1,6 @@
 //! 端到端：Lisp 原始碼經過 lispc（parse → HIR → MIR → LIR → emit），
-//! `asm::assemble` 組譯，放進模擬器從位址 0 跑到 `halt`，再讀 operand stack 頂端的值。
+//! 接在 `tools/lispc/rt/handlers.asm`（trap 向量表）後面用 `asm::assemble` 組譯，
+//! 放進模擬器從位址 0 跑到 `halt`，再讀 operand stack 頂端的值。
 //! 答案照 docs/lispc/ 和 docs/slm32-v0.2.4.toml 手算，沒有拿 lispc 的輸出當答案。
 
 use emu::machine::Machine;
@@ -8,10 +9,26 @@ use isa::Sysreg;
 
 /// SP 的 reset 值（docs/slm32-v0.2.4.toml「Reset」）。
 const STACK_BASE: u32 = 0x0001_0000;
-/// trap 進入點表的結尾；emit 的起始程式用 `.org 516` 跳過它。
-const TRAP_TABLE_END: u32 = 516;
+/// trap 向量表和 `rt.dispatch`。Lisp 程式一律把它放在組譯輸入的最前面（負責人 12/21 決定），
+/// lispc 的輸出接在它後面，`lisp.start` 就是 lispc 輸出的開頭。
+const RT_HANDLERS: &str = include_str!("../rt/handlers.asm");
+/// handlers.asm 的 `rt.trap.halt` 查的七段碼表。組譯時放在最後面，不能緊接在 handlers.asm 後面
+/// （reset 跳到 `lisp.start`，會跑進表裡）。
+const RT_HEX7SEG: &str = include_str!("../rt/hex7seg.asm");
 /// 最多跑幾步；超過就當成沒有停下來。
 const MAX_STEPS: u32 = 100_000;
+
+/// 沒有掛 handler 時 trap 停下來的地方：handlers.asm 的 `rt.trap.halt` 那一段。
+/// 它先寫七段才 `halt`，所以 PC 落在 `rt.trap.halt` 和下一段 `rt.set_trap_handler` 之間。
+/// handlers.asm 永遠在位址 0 開始，後面接什麼都不影響它，所以只組譯它和 hex7seg.asm 來找。
+fn is_trap_halt(pc: u32) -> bool {
+    let a = asm::assemble(&[
+        ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
+        ("hex7seg.asm".to_string(), RT_HEX7SEG.to_string()),
+    ])
+    .unwrap_or_else(|_| panic!("handlers.asm does not assemble"));
+    (a.labels["rt.trap.halt"][0].1..a.labels["rt.set_trap_handler"][0].1).contains(&pc)
+}
 
 /// Lisp 原始碼 → 組合語言。任何一步報錯都讓測試失敗。
 fn compile(src: &str) -> String {
@@ -58,10 +75,18 @@ fn run_machine_preload(
     heap: Option<(u32, u32)>,
     preload: &[(u32, u32)],
 ) -> (u32, Machine) {
-    let mut m = run_to_halt_preload(asm_src, heap, preload);
-    // trap 進入點表（位址 0 開始、`.org 516` 之前）的空格是 assembler 填的 `halt`
-    // （os.md 第 7 題），trap 也會停在 halt。正常結束的 halt 在 e2e.start 裡。
-    if m.pc < TRAP_TABLE_END {
+    run_machine_setup(asm_src, heap, |m| preload_words(m, preload))
+}
+
+/// 同 `run_machine`，開機前先對機器做 `setup`（例如設 `SW` 的值）。
+fn run_machine_setup(
+    asm_src: &str,
+    heap: Option<(u32, u32)>,
+    setup: impl FnOnce(&mut Machine),
+) -> (u32, Machine) {
+    let mut m = run_to_halt_setup(asm_src, heap, setup);
+    // 沒有掛 handler 的 trap 停在 handlers.asm 的 `rt.trap.halt`。正常結束的 halt 在 e2e.start 裡。
+    if is_trap_halt(m.pc) {
         panic!(
             "trapped: pc={:#x} CAUSE={:?} EPC={:?}\n{asm_src}",
             m.pc,
@@ -80,26 +105,47 @@ fn run_machine_preload(
     (top, m)
 }
 
-/// 跑到預期的 trap：要停在 trap 進入點表的 `halt`，回傳 `CAUSE`。
+/// 跑到預期的 trap：要停在 handlers.asm 的 `rt.trap.halt`，回傳 `CAUSE`。
 fn run_expect_trap(asm_src: &str) -> u32 {
     let mut m = run_to_halt(asm_src, None);
     assert!(
-        m.pc < TRAP_TABLE_END,
+        is_trap_halt(m.pc),
         "expected a trap, but halted at pc={:#x}\n{asm_src}",
         m.pc
     );
     m.reg.read(Sysreg::Cause).expect("CAUSE unset")
 }
 
-/// 組譯、開機、跑到 `halt`，不管停在哪裡都回傳機器。沒停或模擬器出錯就讓測試失敗。
+/// handlers.asm 接 `asm_src` 組譯、開機、跑到 `halt`，不管停在哪裡都回傳機器。
+/// 沒停或模擬器出錯就讓測試失敗。
 fn run_to_halt(asm_src: &str, heap: Option<(u32, u32)>) -> Machine {
     run_to_halt_preload(asm_src, heap, &[])
 }
 
 /// 同 `run_to_halt`，程式放好之後、開始跑之前先寫入 `preload`。
 fn run_to_halt_preload(asm_src: &str, heap: Option<(u32, u32)>, preload: &[(u32, u32)]) -> Machine {
-    let assembled = asm::assemble(&[("e2e.s".to_string(), asm_src.to_string())])
-        .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
+    run_to_halt_setup(asm_src, heap, |m| preload_words(m, preload))
+}
+
+/// 把每個 `(位址, 字)` 寫進記憶體。
+fn preload_words(m: &mut Machine, preload: &[(u32, u32)]) {
+    for &(addr, word) in preload {
+        m.mem.write_u32(addr, word).expect("cannot preload word");
+    }
+}
+
+/// 同 `run_to_halt`，程式放好之後、開始跑之前先對機器做 `setup`。
+fn run_to_halt_setup(
+    asm_src: &str,
+    heap: Option<(u32, u32)>,
+    setup: impl FnOnce(&mut Machine),
+) -> Machine {
+    let assembled = asm::assemble(&[
+        ("handlers.asm".to_string(), RT_HANDLERS.to_string()),
+        ("e2e.s".to_string(), asm_src.to_string()),
+        ("hex7seg.asm".to_string(), RT_HEX7SEG.to_string()),
+    ])
+    .unwrap_or_else(|_| panic!("assemble failed:\n{asm_src}"));
     let program: Vec<u32> = assembled
         .hex
         .lines()
@@ -110,9 +156,7 @@ fn run_to_halt_preload(asm_src: &str, heap: Option<(u32, u32)>, preload: &[(u32,
 
     let mut m = Machine::new();
     m.mem.write_words(0, &program).expect("program too big");
-    for &(addr, word) in preload {
-        m.mem.write_u32(addr, word).expect("cannot preload word");
-    }
+    setup(&mut m);
 
     // 代替 OS 開機（docs/os.md 3a）：HP、HL 設成 0，ENV 設成 0（NIL）。
     // GB 照 3a 由程式自己設，harness 不設。
@@ -447,17 +491,240 @@ fn rt_make_vector_of_pairs() {
     );
 }
 
-/// `n` 不是 FIXNUM：`allocv` 觸發 TYPE_ERROR（cause 1），停在 trap 表裡。
+/// `n` 不是 FIXNUM：`allocv` 觸發 TYPE_ERROR（cause 1），停在 `rt.trap.halt`。
 #[test]
 fn rt_make_vector_not_fixnum_traps() {
     let src = format!("{EXTERN_MAKE_VECTOR}(define (main) (make-vector #nil 0))");
     let mut m = run_to_halt(&format!("{}\n{RT_MAKE_VECTOR}", compile(&src)), Some(HEAP));
     assert!(
-        m.pc < TRAP_TABLE_END,
+        is_trap_halt(m.pc),
         "expected a trap, halted at pc={:#x}",
         m.pc
     );
     assert_eq!(m.reg.read(Sysreg::Cause).expect("CAUSE unset"), 1);
+}
+
+// ---- rt 的 math.asm、io.asm、fb.asm（tools/lispc/rt/README.md）----
+// 每個測試照文件的用法：用 `extern` 宣告，把 rt 檔接在 lispc 輸出的後面一起組譯。
+// 呼叫的結果先放進 `let` 的變數再回傳，因為 LIR 還沒有最後一步的呼叫（見上面「呼叫不在最後一步」）。
+// harness 檢查跑完時 stack 上剛好只剩 main 的回傳值，所以 rt 的函式多留或少留一個值都會失敗。
+// 答案照 docs/slm32-v0.2.4.toml、docs/interfaces.md 手算。
+
+const RT_MATH: &str = include_str!("../rt/math.asm");
+const RT_IO: &str = include_str!("../rt/io.asm");
+const RT_FB: &str = include_str!("../rt/fb.asm");
+
+/// `rt` 檔裡每一行 `;!` 的 `extern`，讓測試的程式不用自己抄。
+fn rt_externs(rt: &str) -> String {
+    rt.lines()
+        .filter_map(|l| l.trim_start().strip_prefix(";!"))
+        .map(|d| format!("{}\n", d.trim()))
+        .collect()
+}
+
+/// `(define (main) (let ((r <expr>)) r))` 接上 `rt` 檔組譯，開機前做 `setup`，跑完回傳 r 和機器。
+fn rt_run(rt: &str, expr: &str, setup: impl FnOnce(&mut Machine)) -> (u32, Machine) {
+    let src = format!("{}(define (main) (let ((r {expr})) r))", rt_externs(rt));
+    run_machine_setup(&format!("{}\n{rt}", compile(&src)), None, setup)
+}
+
+/// 同 `rt_run`，只要回傳值。
+fn rt_eval(rt: &str, expr: &str) -> u32 {
+    rt_run(rt, expr, |_| {}).0
+}
+
+/// 同 `rt_eval`，但預期觸發 trap，回傳 `CAUSE`。
+fn rt_trap(rt: &str, expr: &str) -> u32 {
+    let src = format!("{}(define (main) (let ((r {expr})) r))", rt_externs(rt));
+    run_expect_trap(&format!("{}\n{rt}", compile(&src)))
+}
+
+/// 每個 rt 檔的 `;!` 都讀得出來，數量和這裡測的函式一樣，漏寫 `;!` 時會發現。
+#[test]
+fn rt_decl_lines() {
+    assert_eq!(rt_externs(RT_MATH).lines().count(), 10);
+    assert_eq!(rt_externs(RT_IO).lines().count(), 5);
+    assert_eq!(rt_externs(RT_FB).lines().count(), 2);
+}
+
+/// `abs`：正數不變、負數變號、0 不變。
+#[test]
+fn rt_abs() {
+    assert_eq!(rt_eval(RT_MATH, "(abs 5)"), fix(5));
+    assert_eq!(rt_eval(RT_MATH, "(abs -5)"), fix(5));
+    assert_eq!(rt_eval(RT_MATH, "(abs 0)"), fix(0));
+    assert_eq!(rt_eval(RT_MATH, "(abs 268435455)"), fix(268435455));
+}
+
+/// 最小的 FIXNUM 變號後放不下：`fxneg` 觸發 OVERFLOW（cause 2）。
+#[test]
+fn rt_abs_min_fixnum_overflows() {
+    assert_eq!(rt_trap(RT_MATH, "(abs -268435456)"), 2);
+}
+
+/// `min`、`max`：兩種順序都要對，負數也要對（比的是有號的值）。
+#[test]
+fn rt_min_max() {
+    assert_eq!(rt_eval(RT_MATH, "(min 3 7)"), fix(3));
+    assert_eq!(rt_eval(RT_MATH, "(min 7 3)"), fix(3));
+    assert_eq!(rt_eval(RT_MATH, "(min -2 1)"), fix(-2));
+    assert_eq!(rt_eval(RT_MATH, "(max 3 7)"), fix(7));
+    assert_eq!(rt_eval(RT_MATH, "(max 7 3)"), fix(7));
+    assert_eq!(rt_eval(RT_MATH, "(max -2 1)"), fix(1));
+    assert_eq!(rt_eval(RT_MATH, "(max 4 4)"), fix(4));
+}
+
+/// 參數不是 FIXNUM：`fxle` 觸發 TYPE_ERROR（cause 1）。
+#[test]
+fn rt_min_not_fixnum_traps() {
+    assert_eq!(rt_trap(RT_MATH, "(min #nil 1)"), 1);
+}
+
+/// `clamp`：小於下限、大於上限、在中間、剛好在兩端。
+#[test]
+fn rt_clamp() {
+    assert_eq!(rt_eval(RT_MATH, "(clamp -3 0 10)"), fix(0));
+    assert_eq!(rt_eval(RT_MATH, "(clamp 12 0 10)"), fix(10));
+    assert_eq!(rt_eval(RT_MATH, "(clamp 5 0 10)"), fix(5));
+    assert_eq!(rt_eval(RT_MATH, "(clamp 0 0 10)"), fix(0));
+    assert_eq!(rt_eval(RT_MATH, "(clamp 10 0 10)"), fix(10));
+}
+
+/// `signum`：三種情況各一個。
+#[test]
+fn rt_signum() {
+    assert_eq!(rt_eval(RT_MATH, "(signum -9)"), fix(-1));
+    assert_eq!(rt_eval(RT_MATH, "(signum 0)"), fix(0));
+    assert_eq!(rt_eval(RT_MATH, "(signum 9)"), fix(1));
+}
+
+/// `zero?`、`even?`、`odd?`：回傳 `#t`、`#nil`；負的奇數也要算奇數。
+#[test]
+fn rt_predicates() {
+    assert_eq!(rt_eval(RT_MATH, "(zero? 0)"), TRUE);
+    assert_eq!(rt_eval(RT_MATH, "(zero? 1)"), NIL);
+    assert_eq!(rt_eval(RT_MATH, "(even? 4)"), TRUE);
+    assert_eq!(rt_eval(RT_MATH, "(even? 7)"), NIL);
+    assert_eq!(rt_eval(RT_MATH, "(even? 0)"), TRUE);
+    assert_eq!(rt_eval(RT_MATH, "(odd? 7)"), TRUE);
+    assert_eq!(rt_eval(RT_MATH, "(odd? -3)"), TRUE);
+    assert_eq!(rt_eval(RT_MATH, "(odd? -4)"), NIL);
+}
+
+/// `even?` 先 `fixraw`，不是 FIXNUM 時觸發 TYPE_ERROR，不會拿 tag 的位元亂算。
+#[test]
+fn rt_even_not_fixnum_traps() {
+    assert_eq!(rt_trap(RT_MATH, "(even? #\\A)"), 1);
+}
+
+/// `isqrt`：完全平方數、前後各差一、0、1，和最大的 FIXNUM
+/// （16383² = 268402689 ≤ 268435455 < 16384² = 268435456）。
+#[test]
+fn rt_isqrt() {
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 0)"), fix(0));
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 1)"), fix(1));
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 15)"), fix(3));
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 16)"), fix(4));
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 17)"), fix(4));
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 1000000)"), fix(1000));
+    assert_eq!(rt_eval(RT_MATH, "(isqrt 268435455)"), fix(16383));
+}
+
+/// 負數：故意對 `#nil` 做 `fixraw`，觸發 TYPE_ERROR。
+#[test]
+fn rt_isqrt_negative_traps() {
+    assert_eq!(rt_trap(RT_MATH, "(isqrt -1)"), 1);
+}
+
+/// `xorshift`：u = 1 時
+/// u ^= u<<13 → 0x2001；u ^= u>>9 → 0x2011；u ^= u<<6 → 0x82451 = 533585。
+/// 再一步是 76616083。s = -1（u 是 29 個 1）時：0x1FFF → 0x1FF0 → 0x7E3F0 = 517104。
+/// 最小的 FIXNUM（u = 2^28）算出來 u ≥ 2^28，變回負數 -234356736。
+/// 這些數另外用 Python 在無號的 u 上照同一組式子算過，沒有用 tag 的寫法。
+#[test]
+fn rt_xorshift() {
+    assert_eq!(rt_eval(RT_MATH, "(xorshift 1)"), fix(533585));
+    assert_eq!(rt_eval(RT_MATH, "(xorshift 533585)"), fix(76616083));
+    assert_eq!(rt_eval(RT_MATH, "(xorshift -1)"), fix(517104));
+    assert_eq!(rt_eval(RT_MATH, "(xorshift -268435456)"), fix(-234356736));
+}
+
+/// 種子是 0 時永遠是 0（文件寫明種子不要用 0）。
+#[test]
+fn rt_xorshift_zero_stays_zero() {
+    assert_eq!(rt_eval(RT_MATH, "(xorshift 0)"), fix(0));
+}
+
+/// `read-sw`：模擬器的 `SW` 設成 0x2A5，讀回 677。
+#[test]
+fn rt_read_sw() {
+    let (r, _) = rt_run(RT_IO, "(read-sw)", |m| m.mem.io.switch = 0x2A5);
+    assert_eq!(r, fix(0x2A5));
+}
+
+/// `key1-down?`：模擬器的 `KEY` 一律讀到 0b11（沒有按），所以是 `#nil`。
+/// 按下的情況模擬器現在給不出來，沒有測。
+#[test]
+fn rt_key1_not_down() {
+    assert_eq!(rt_eval(RT_IO, "(key1-down?)"), NIL);
+}
+
+/// 還沒請求時記號不在；`swap-request!` 回傳 `#nil`，之後記號在。
+/// 程式很短，跑不到模擬器的下一次 vblank（84,000 步），記號不會被清掉。
+#[test]
+fn rt_swap_request() {
+    assert_eq!(rt_eval(RT_IO, "(swap-pending?)"), NIL);
+    assert_eq!(rt_eval(RT_IO, "(swap-request!)"), NIL);
+    assert_eq!(
+        rt_eval(RT_IO, "(begin (swap-request!) (swap-pending?))"),
+        TRUE
+    );
+}
+
+/// `debug-out` 回傳原本的值，stack 也沒有多留（harness 檢查）。印出來的字沒有測。
+#[test]
+fn rt_debug_out_returns_value() {
+    assert_eq!(rt_eval(RT_IO, "(debug-out 42)"), fix(42));
+}
+
+/// `fb-addr`：0x0010_0000 + 4 × (y × 20 + w)。
+/// (0, 0) → 0x100000；(1, 2) → 0x100000 + 88；(119, 19) → 0x100000 + 4 × 2399 = 0x10257C。
+#[test]
+fn rt_fb_addr() {
+    assert_eq!(rt_eval(RT_FB, "(fb-addr 0 0)"), fix(0x0010_0000));
+    assert_eq!(rt_eval(RT_FB, "(fb-addr 1 2)"), fix(0x0010_0058));
+    assert_eq!(rt_eval(RT_FB, "(fb-addr 119 19)"), fix(0x0010_257C));
+}
+
+/// `fb-fill`：目前 task（0）的背面 2,400 個字都是 0x1234_5678，回傳 `#nil`。
+#[test]
+fn rt_fb_fill() {
+    let (r, m) = rt_run(RT_FB, "(fb-fill #x1234 #x5678)", |_| {});
+    assert_eq!(r, NIL);
+    let (_, back) = m.mem.framebuffer.calculate_side_index(0);
+    let start = back as usize * 2400;
+    let words = &m.mem.framebuffer.buffer[start..start + 2400];
+    assert!(
+        words.iter().all(|&w| w == 0x1234_5678),
+        "{:x?}",
+        &words[..4]
+    );
+}
+
+/// `fb-addr` 的結果可以直接給 `mem-set2!`：先填滿 0，再寫第 3 行第 4 個字。
+#[test]
+fn rt_fb_addr_with_mem_set2() {
+    let (_, m) = rt_run(
+        RT_FB,
+        "(begin (fb-fill 0 0) (mem-set2! (fb-addr 3 4) #xABCD #x0001))",
+        |_| {},
+    );
+    let (_, back) = m.mem.framebuffer.calculate_side_index(0);
+    let start = back as usize * 2400;
+    let words = &m.mem.framebuffer.buffer[start..start + 2400];
+    assert_eq!(words[3 * 20 + 4], 0xABCD_0001);
+    assert_eq!(words[3 * 20 + 3], 0);
+    assert_eq!(words[3 * 20 + 5], 0);
 }
 
 // ---- 寫變數（MIR 的 WriteVar、WriteGlobal）----
@@ -524,10 +791,10 @@ fn global_count_word_before_gb() {
 
 // ---- 起始程式和 trap 進入點表 ----
 
-/// 位址 0 是 reset，之後是 trap 進入點表，第 n 格在 4n（os.md 第 7 題；沒填的格子是 assembler
-/// 填的 `halt`）。起始程式的指令要放在 `.org 516` 之後，不能佔進入點表的格子。
-/// `(+ 1 #nil)` 觸發 TYPE_ERROR（CAUSE 1），要停在第 1 格的 `halt`。
-/// 進入點表被起始程式佔掉的話，trap 會跑進那些指令，例如跳回 e2e.start 重跑，不會停在 halt。
+/// 位址 0 是 reset，之後是 trap 進入點表，第 n 格在 4n（os.md 第 7 題）。進入點表由 handlers.asm
+/// 提供，lispc 的輸出接在它後面（負責人 12/21 決定），起始程式不能再輸出自己的 `jmp`、`.org 516`。
+/// `(+ 1 #nil)` 觸發 TYPE_ERROR（CAUSE 1），第 1 格跳到 `rt.dispatch`，沒有人掛 handler，
+/// 停在 `rt.trap.halt`。進入點表被佔掉或位址錯開的話，trap 會跑進別的指令，不會停在那裡。
 #[test]
 fn trap_lands_in_entry_table() {
     assert_eq!(run_expect_trap(&compile("(define (main) (+ 1 #nil))")), 1);

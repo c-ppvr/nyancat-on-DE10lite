@@ -2,7 +2,7 @@
 
 Dec 8, 2026 · [Brian Duan](https://github.com/iceice666)
 
-> **狀態**：整份都是提案，還沒有任何 compiler 的程式碼。照 [ai-policy.md](../ai-policy.md)（2026-12-09），compiler 的程式由負責人自己寫，測試可以用 AI 寫，所以這裡只有設計，沒有實作。文中標「還沒定」的事要由負責人或全組決定，整理在最後一節。
+> **狀態**：整份都是提案，還沒有任何 compiler 的程式碼。這裡只有設計，沒有實作。文中標「還沒定」的事要由負責人或全組決定，整理在最後一節。
 
 這份文件回答三件事：compiler 接受哪些 Lisp 寫法、每一種寫法變成哪一段 SLM32 指令、compiler 需要 assembler 和 OS 配合什麼。指令的定義以 [slm32-v0.2.4.toml](../slm32-v0.2.4.toml) 為準，本檔和它不一致時以它為準。
 
@@ -123,7 +123,6 @@ fact_L2:
 
 要全組決定：
 
-- [x] Lisp compiler 的程式由負責人自己寫，測試可以用 AI 寫（[ai-policy.md](../ai-policy.md)，2026-12-09）
 - [ ] 讀寫 32 位元的字用什麼寫法（影響 TinyLM 和畫圖的程式）。負責人 12/16 先照提案寫 compiler：拆成兩個 16 位元，`mem-set2!`、`let-word`、`mem-hi`、`mem-lo`，見[codegen.md](codegen.md)「32 位元的字」。全組還要確認；要不要加有號的版本，和寫 TinyLM 的人一起定
 
 負責人決定：

@@ -1,6 +1,6 @@
 # 模擬器的 demo 程式
 
-這個資料夾放在 SLM32 模擬器上跑的動畫程式，用來 demo「程式畫進 frame buffer → 請求交換 → vblank 對調 → 存成圖檔」這整條路。它們是 OS 以外、在 SLM32 上跑的程式，照 [ai-policy.md](../../../docs/ai-policy.md) 可以用 AI 寫；這裡的程式和腳本都是 AI（Claude Code）寫的。
+這個資料夾放在 SLM32 模擬器上跑的動畫程式，用來 demo「程式畫進 frame buffer → 請求交換 → vblank 對調 → 存成圖檔」這整條路。這裡的程式和腳本都是 AI（Claude Code）寫的。
 
 它們不是 judge 的測試：judge 只比對 stdout 和狀態碼，不比對圖；而且模擬器會把每張畫面存在工作目錄，放進 `tests/cases/` 的話每跑一次 judge 就會在 repo 裡多出幾十張 `.ppm`。
 
